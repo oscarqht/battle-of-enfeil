@@ -146,7 +146,7 @@ void main() { vec4 o = uTexel.xyxy * vec4(1., 1., -1., 0.); vec3 c = texture2D(t
   c += texture2D(tColor, vUv - o.xy).rgb + texture2D(tColor, vUv - o.zy).rgb + texture2D(tColor, vUv + o.zy).rgb + texture2D(tColor, vUv + o.xy).rgb; gl_FragColor = vec4(c / 16. * uGain, 1.); }`;
 
 const FINAL = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor, tBloom; uniform vec2 uRes; uniform float uTime, uExposure, uAdapt, uHurt, uFadeOut, uWhite, uLens, uGlitch, uCold, uGamma; ${FINITE}
+varying vec2 vUv; uniform sampler2D tColor, tBloom; uniform vec2 uRes; uniform float uTime, uExposure, uAdapt, uHurt, uFadeOut, uWhite, uStrike, uLens, uGlitch, uCold, uGamma; ${FINITE}
 float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 tone(vec3 v) { v = mat3(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777) * v; vec3 a = v * (v + .0245786) - .000090537, b = v * (.983729 * v + .4329510) + .238081; return clamp(mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602) * (a / b), 0., 1.); }
 /** Raindrops caught on the camera housing. */
@@ -166,7 +166,10 @@ void main() {
   c = mix(c, c * c * (3. - 2. * c), .38); float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, 1.08); c = mix(c * mix(vec3(.990, .952, 1.062), vec3(1.), smoothstep(.06, .62, l)), c, smoothstep(.02, .10, c.r - c.b));
   c = mix(c, vec3(l) * vec3(.80, .95, 1.18), uCold * .45); c = mix(c, vec3(l * 1.15, l * .30, l * .24), uHurt * .55 * smoothstep(.08, .5, dot(cc, cc) * 2.) + uHurt * .15);
   c = pow(max(c, 0.), vec3(1. / (2.2 * uGamma))); float g = h(gl_FragCoord.xy + fract(uTime) * 311.) + h(gl_FragCoord.xy * 1.3 + fract(uTime * 1.7) * 97.) - 1.; c += g * .021 * (1. - l * .6);
-  c = mix(c, vec3(1., .985, .96), uWhite); c *= 1. - uFadeOut; gl_FragColor = vec4(c, 1.);
+  // A retinal flash, independent of the lens, eye adaptation, facing and occlusion.
+  c = mix(c, vec3(1., .985, .96), uWhite);
+  c = mix(c, vec3(1., .978 - dot(cc, cc) * .082, .21 + .32 * exp(-dot(cc, cc) * 6.)), uStrike);
+  c *= 1. - uFadeOut; gl_FragColor = vec4(c, 1.);
 }`;
 
 class Pass {
@@ -203,6 +206,7 @@ export class Pipeline {
     uHurt: { value: 0 },
     uFadeOut: { value: 0 },
     uWhite: { value: 0 },
+    uStrike: { value: 0 },
     uLens: { value: 1 },
     uGlitch: { value: 0 },
     uCold: { value: 0 },

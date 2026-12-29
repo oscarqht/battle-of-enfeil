@@ -7,7 +7,7 @@ import { COOL, FIRE } from '../fx/blast';
 import { SIDE, SPECIAL } from '../fx/bolts';
 import { Shield } from '../fx/shield';
 import { FOG, G } from '../render/globals';
-import { INLAND, LANDING, RIDGE_Z, SHIELD_GROUND, SHIELD_Z, SLED_START, WEAPON_Z } from '../world/layout';
+import { INLAND, LANDING, RETALIATION, RIDGE_Z, SHIELD_GROUND, SHIELD_Z, SLED_START, WEAPON_Z } from '../world/layout';
 import { ridgeLine } from '../world/terrain';
 import { CABIN, type CameraRig } from './camera';
 import { DISCHARGE, FLAK, type Director, type Volley } from './director';
@@ -49,6 +49,7 @@ function track(k: [number, number][], t: number) {
 }
 
 const LAND_T = 46.5;
+const IMPACT = 9.7, DESCENT = 2.7;
 const ALT: [number, number][] = [
   [0, 1500],
   [10, 1430],
@@ -84,9 +85,10 @@ export class Mission {
   readonly craft: { c: Craft | null } = { c: null };
   private crew: { s: Soldier; x: number; z: number; bar: number }[] = [];
   private done = new Set<string>();
-  private cells = 3;
-  private charge = 0;
-  private bolts: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = [];
+  private bolt: { p: THREE.Vector3; d: THREE.Vector3; remaining: number; shield: boolean; open: boolean; origin: THREE.Vector3 } | null = null;
+  private lastShot: { at: THREE.Vector3; time: number } | null = null;
+  private counterHit = 0;
+  private ionTime = 0;
   private breakTo = 0;
   private breakHold = 0;
   private armT = 0;
@@ -155,24 +157,28 @@ export class Mission {
     for (const s of w.soldiers.all) s.pose.ground = floor;
     w.ships.clear();
     w.particles.reset();
-    w.lights.reset();
+    w.lights.clear();
+    w.blasts.reset();
     w.bolts.clear();
     w.shield.reset();
     w.weapon.reset();
     w.portSmoke.reset();
     w.smoke.reset();
-    w.cannon.reset();
+    w.breaker.reset();
+    w.warhead.hide();
+    this.audio.resetStrike();
+    this.hud.flash(0);
     w.shake.reset();
     w.ground.clear(w.pipe.renderer);
     this.dir.reset();
     this.hud.clearRadio();
     this.hud.gunner(false);
     this.hud.marker(null, w.cam);
-    this.bolts = [];
+    this.bolt = this.lastShot = null;
+    this.shots = this.counterHit = this.ionTime = 0;
+    w.terrain.retaliation.w = 0;
     this.arcs = [];
     this.breakTo = this.breakHold = this.armT = this.overload = 0;
-    this.cells = 3;
-    this.charge = 0;
     this.craftDoomed = false;
     this.flash = 0;
     this.crew = [];
@@ -186,7 +192,7 @@ export class Mission {
     G.uSkyGlow.value.setRGB(0.27, 0.262, 0.33);
     G.uWet.value = 1;
     const P = w.pipe.post;
-    P.uWhite.value = P.uFadeOut.value = P.uHurt.value = P.uGlitch.value = P.uCold.value = 0;
+    P.uStrike.value = P.uWhite.value = P.uFadeOut.value = P.uHurt.value = P.uGlitch.value = P.uCold.value = 0;
     P.uLens.value = 1;
     w.terrain.group.visible = w.field.group.visible = w.weapon.group.visible = true;
     w.sled.place(SLED_START.x, SLED_START.z, 0.25);
@@ -645,28 +651,33 @@ export class Mission {
       return t > 4 ? -1 : k * (2.6e6 * Math.exp(-9 * t) + 1.2e4 * (1 - t / 4));
     });
   }
-  private nuke(p: THREE.Vector3, k: number) {
+  private nuke(p: THREE.Vector3) {
     const w = this.w,
       out = V(p.x, 0, p.z - WEAPON_Z).normalize();
-    this.flash = 5.5 * k;
+    this.flash = 8;
     G.uFlashDir.value.copy(p).sub(w.cam.position).normalize();
-    this.glare(p, new THREE.Color(1, 0.78, 0.52), k, 34);
+    this.glare(p, new THREE.Color(1, 0.85, 0.31), 1.65, 44);
     w.shield.hit(p, 6, 5, 1);
-    this.audio.at('nuke', p, 9 * k, 0.95);
-    w.shake.add(0.35);
+    this.audio.orbitalStrike();
+    w.shake.add(0.76);
+    w.particles.puff('glow', p, V(), 1.7, 30, 110, { heat: 27 });
+    for (let i = 0; i < 112; i++) {
+      const d = V(rnd(-1, 1), rnd(-1, 1), rnd(0.05, 0.82)).normalize();
+      w.particles.spark(p, d.multiplyScalar(rnd(55, 132)), rnd(1.5, 4.2), 25, rnd(0.09, 0.24), 1);
+    }
     // the fireball splashes off the wall instead of passing through it
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 34; i++) {
       const a = rnd(0, 6.28),
-        r = rnd(3, 16),
+        r = rnd(3, 19),
         u = Math.cos(a),
         v = Math.sin(a);
       w.particles.puff(
         'fire',
         p.clone().add(V(out.z * u * r + out.x * 6, v * r, -out.x * u * r + out.z * 6)),
         V(out.z * u * rnd(8, 30) + out.x * rnd(6, 26), v * 16 + rnd(4, 18), -out.x * u * rnd(8, 30) + out.z * rnd(6, 26)),
-        rnd(2.6, 5),
-        rnd(7, 12),
-        rnd(17, 30),
+        rnd(3.2, 6.5),
+        rnd(9, 15),
+        rnd(24, 44),
         { drag: 0.7, lift: 1.4, heat: rnd(1.3, 1.8), alpha: 0.92 },
       );
     }
@@ -699,51 +710,36 @@ export class Mission {
     }
   }
   private updateStrike(dt: number) {
-    const w = this.w,
-      t = this.t,
-      // the warheads land on the shoulders of the shield, in view of the trench
-      marks = [Shield.at(-0.55, 206), Shield.at(0.6, 190), Shield.at(0.05, 216)];
+    const w = this.w, t = this.t, age = t - IMPACT;
     if (t < 5 || t > 19) this.reinforce(dt, 3.6);
     this.say(0.4, 'lead', 's1');
     if (t > 2.4 && t < 9 && !this.player.crouched) this.hud.prompt('C', 'p_down');
     else this.hud.prompt(null);
-    if (t < 9.6) this.hud.warning('w_strike', clamp(t / 9.6));
-    else this.hud.warning(null);
-    this.once('in', 8.3, () => {
-      for (const [x, d, mark] of [
-        [-60, 0, marks[0]],
-        [50, 0.9, marks[1]],
-        [-8, 1.7, marks[2]],
-      ] as const)
-        for (let i = 0; i < 5; i++)
-          setTimeout(
-            () =>
-              w.particles.spark(
-                mark.clone().add(V(x * 5, 620, 160)),
-                V(-x * 5, -620, -160).multiplyScalar(0.72),
-                1.5,
-                60,
-                1.6 - i * 0.2,
-                0,
-              ),
-            d * 1000 + i * 12,
-          );
-    });
-    this.once('n1', 9.7, () => {
-      this.nuke(marks[0], 1);
+    this.hud.warning(age < 0 ? 'w_strike' : null, clamp(t / IMPACT));
+    // Only help an idle, forward-facing camera. Looking away never avoids the flash.
+    if (t > 5 && this.player.steered) this.done.add('looking');
+    if (t > 5.4 && t < 13 && !this.done.has('looking') && Math.cos(this.cam.yaw) > 0.88) {
+      this.cam.pitch += ((age < 0 ? 0.64 : 0.46) - this.cam.pitch) * Math.min(1, dt * 1.65);
+    }
+    if (age >= -DESCENT && age < 0) w.warhead.approach(-age / DESCENT, dt);
+    this.once('impact', IMPACT, () => {
+      w.warhead.hide();
+      this.hud.objective('o_wave');
+      this.nuke(w.warhead.target);
       this.shockRing(SHIELD_GROUND + 6);
     });
-    this.once('n2', 10.6, () => this.nuke(marks[1], 0.8));
-    this.once('n3', 11.4, () => {
-      this.nuke(marks[2], 1);
-      this.shockRing(SHIELD_GROUND + 6);
-    });
-    if (t > 9.7) w.shield.u.uNuke.value = clamp((t - 9.7) / 7.5) * 1.25;
-    if (t > 18) w.shield.u.uNuke.value = 0;
-    if (t > 9.7 && t < 17) G.uRain.value = 0.08 + 0.92 * ss(13, 17, t);
-    this.once('wave', 11.3, () => {
+    if (age >= 0) {
+      const f = 1 - ss(0.24, 1.32, age);
+      w.pipe.post.uStrike.value = f;
+      this.hud.flash(f);
+      w.shield.u.uNuke.value = age < 8.3 ? clamp(age / 7.5) * 1.25 : 0;
+      G.uRain.value = 0.08 + 0.92 * ss(13, 17, t);
+      this.audio.mix.muffle = ss(0.08, 0.28, age) * (1 - ss(1.65, 3.7, age));
+      this.audio.mix.music *= 1 - 0.96 * this.audio.mix.muffle;
+    }
+    this.once('wave', IMPACT + 1.6, () => {
       w.shake.add(0.95);
-      this.audio.body('boom', 1, 0.6);
+      this.audio.body('debris', 0.9, 0.62);
       const e = this.player.exposure;
       if (e > 0.01 || !this.player.crouched) {
         this.player.push(rnd(-1, 1), 8);
@@ -752,13 +748,11 @@ export class Mission {
       for (const s of w.soldiers.all)
         if (s.id && s.active && s.alive && s.pose.crouch < 0.4 && Math.random() < 0.6)
           w.soldiers.down(s, rnd(-2, 2), rnd(3, 6), rnd(7, 13));
-      this.audio.mix.muffle = 0.8;
     });
-    if (t > 11.3) this.audio.mix.muffle = Math.max(this.phase === 'strike' ? 0 : 0, 0.8 - (t - 11.3) * 0.14);
     this.say(13.2, 'lead', 's2');
     this.say(18.2, 'lead', 's3');
     this.say(21, 'lead', 's4');
-    this.once('hud2', 18, () => this.hud.objective('o_watch', 'o_watch2'));
+    this.once('hud2', 12.5, () => this.hud.objective('o_watch', 'o_watch2'));
     if (t > 20.5) w.weapon.charge = Math.max(w.weapon.charge, ss(20.5, 23, t));
     this.once('rage', 22.6, () => {
       this.dir.active = true;
@@ -786,161 +780,161 @@ export class Mission {
     this.dir.harass = 0.9;
     w.soldiers.target = 22;
     w.soldiers.front = RIDGE_Z + 3;
-    this.cells = 3;
-    this.charge = 0;
-    w.cannon.reset();
+    w.breaker.group.visible = true;
+    const beacon = w.breaker.pickup.clone().add(V(0.36, 0.5, 0.52));
+    w.lights.steady(beacon, COOL, 0.42, () => {
+      if (this.phase !== 'cannon' || this.lastShot) return -1;
+      if (this.player.stance !== 'breaker') return 3.5 + 0.7 * Math.sin(this.t * 3);
+      w.breaker.muzzle(beacon);
+      return 14 * w.breaker.charge ** 2;
+    });
     this.hud.objective('o_cannon', 'o_cannon2');
-    this.shots = 0;
   }
   private updateCannon(dt: number) {
     const w = this.w,
-      c = w.cannon,
+      c = w.breaker,
       pl = this.player;
     this.reinforce(dt, 4);
-    this.say(0.6, 'lead', 'c1');
-    const seat = c.seat(V());
-    const near = pl.pos.distanceTo(V(seat.x, pl.pos.y, seat.z)) < 2.3;
-    if (pl.stance === 'free' && !c.wrecked && this.cells > 0) {
-      this.hud.marker(seat.clone().add(V(0, 1.6, 0)), w.cam, pl.pos.distanceTo(seat));
-      if (near) {
-        this.hud.prompt('E', 'p_man');
-        if (this.input.pressed('KeyE')) {
-          pl.mount();
-          this.audio.body('latch', 0.9);
-          this.hud.prompt(null);
-          this.hud.marker(null, w.cam);
-          this.hud.objective('o_break', 'o_break2');
-          this.say(0, 'lead', 'c2');
-        }
-      } else this.hud.prompt(null);
+    if (pl.stance === 'free' && !this.lastShot) {
+      this.say(0.6, 'lead', 'c1');
+      const near = Math.hypot(pl.pos.x - c.pickup.x, pl.pos.z - c.pickup.z) < 2.35;
+      this.hud.marker(c.pickup.clone().add(V(0, 0.55, 0)), w.cam, pl.pos.distanceTo(c.pickup));
+      this.hud.prompt(near ? 'E' : null, near ? 'p_pickup' : null);
+      if (near && this.input.pressed('KeyE')) {
+        pl.collectBreaker();
+        this.audio.body('latch', 0.9);
+        this.hud.prompt(null);
+        this.hud.marker(null, w.cam);
+        this.hud.objective('o_break', 'o_break2');
+        this.hud.clearRadio();
+        this.say(0, 'lead', 'c2');
+      }
     }
-    if (pl.stance === 'cannon') {
-      this.hud.gunner(true, this.charge, this.cells);
-      if (this.cells > 0) {
-        if (this.input.fire) {
-          if (this.charge === 0) this.audio.body('riser', 0.55, 1.75);
-          this.charge = Math.min(1, this.charge + dt / 1.35);
-        } else this.charge = Math.max(0, this.charge - dt * 1.6);
-        c.charge = this.charge;
-        if (this.charge >= 1) this.shootCannon();
-      }
-      if (this.dir.lock) {
-        this.hud.prompt('E', 'p_leave');
-        if (this.input.pressed('KeyE', 'Space')) {
-          pl.dismount();
-          this.hud.prompt(null);
-          this.hud.gunner(false);
+    if (pl.stance === 'breaker' && !this.bolt && c.recoil < 0.25) {
+      if (this.input.fire) {
+        if (c.charge === 0) this.audio.body('riser', 0.55, 1.9);
+        c.charge = Math.min(1, c.charge + dt / 1.35);
+        if (c.charge >= 1) this.fireBreaker();
+        else if (c.charge > 0.1) {
+          // Emit at a fixed rate so frame rate does not change the brightness or density.
+          this.ionTime += dt;
+          while (this.ionTime >= 1 / 60) {
+            this.ionTime -= 1 / 60;
+            const m = c.muzzle(V()), delay = -this.ionTime;
+            w.particles.puff('ion', m, V(), 0.085, 0.1 + 0.23 * c.charge, 0.28, { heat: 4.5 * c.charge ** 2, delay });
+            const a = (this.t + delay) * 23, r = 0.29 - c.charge * 0.09;
+            const v = V(Math.sin(a) * r, Math.cos(a) * r, 0.46).applyQuaternion(c.group.quaternion);
+            w.particles.puff('ion', m.add(v), v.multiplyScalar(-6.2), 0.18, 0.031, 0.049, { heat: 2 + c.charge * 8, delay });
+          }
         }
-      }
-    } else this.hud.gunner(false);
+      } else c.charge = Math.max(0, c.charge - dt * 1.6);
+    }
     this.fly(dt);
+    c.cells = 3 - this.shots - Number(!!this.bolt);
+    this.hud.gunner(pl.stance === 'breaker', c.charge, c.cells);
     const u = w.shield.u;
     this.breakHold -= dt;
     if (this.breakHold > 0) u.uBreak.value += (this.breakTo - u.uBreak.value) * Math.min(1, dt * 9);
     else u.uBreak.value = Math.max(0, u.uBreak.value - dt * 0.42);
-    if (this.cells === 0 && this.bolts.length === 0 && this.shots >= 3) {
-      if (!this.done.has('fail')) {
-        this.done.add('fail');
-        this.t = 100;
-      }
-      this.say(101.2, 'lead', 'c6');
-      this.once('lock', 103.2, () => {
-        this.dir.lock = c.group.position.clone().add(V(0, 1.2, 0));
-        this.dir.state = 'charge';
-        this.dir.t = 0;
-        this.dir.chargeTime = 3.4;
-        this.audio.at('riser', w.weapon.eye, 6, 0.78);
-        this.hud.radio('lead', 'c7', 2.4);
-        this.hud.objective('o_leave', 'o_leave2');
-      });
-      if (this.dir.lock) this.hud.warning('w_locked', clamp(this.dir.t / this.dir.chargeTime));
+    if (!this.lastShot) return;
+    const { at, time } = this.lastShot;
+    this.say(time + 1.2, 'lead', 'c6');
+    this.once('lock', time + 3.2, () => {
+      this.dir.lock = at.clone();
+      this.dir.state = 'charge';
+      this.dir.t = 0;
+      this.dir.chargeTime = 3.4;
+      this.audio.at('riser', w.weapon.eye, 6, 0.78);
+      this.hud.radio('lead', 'c7', 2.4);
+    });
+    if (this.counterHit) {
+      if (this.t > this.counterHit + 3.5) this.enterHaul(false, false);
+      return;
     }
-    if (this.dir.lock && this.dir.state === 'sweep' && !c.wrecked && this.dir.struck) {
-      c.wreck(true);
-      w.blasts.fuel(c.group.position.clone().add(V(0, 1.2, 0)), 1.7);
-      const d = pl.pos.distanceTo(c.group.position);
-      if (d < 5.2) pl.hurt(130, 'cannon', c.group.position);
-      else if (d < 11) {
-        const k = V(pl.pos.x - c.group.position.x, 0, pl.pos.z - c.group.position.z).normalize();
-        pl.push(k.x * 6, k.z * 6);
-        pl.hurt(18, 'blast', c.group.position);
-      }
-      this.hud.warning(null);
-      this.hud.prompt(null);
-      this.once('gone', 0, () => {});
-      this.t = 200;
+    const progress = !this.dir.lock ? 0 : this.dir.state === 'charge' ? clamp(this.dir.t / this.dir.chargeTime) : 1;
+    w.terrain.retaliation.set(at.x, at.y, at.z, 0.55 + 0.45 * progress);
+    if (!this.dir.lock) return;
+    this.hud.warning('w_locked', progress);
+    if (!this.dir.struck) return;
+    this.counterHit = this.t;
+    w.terrain.retaliation.w = 0;
+    this.hud.objective('o_clear');
+    c.group.visible = false;
+    w.blasts.fuel(at.clone().add(V(0, 0.8, 0)), 1.7);
+    const d = pl.pos.distanceTo(at);
+    if (d < RETALIATION.lethal) pl.hurt(130, 'cannon', at);
+    else if (d < RETALIATION.reach) {
+      const k = V(pl.pos.x - at.x, 0, pl.pos.z - at.z).normalize();
+      pl.push(k.x * 6, k.z * 6);
+      pl.hurt(18, 'blast', at);
     }
-    if (c.wrecked && this.t > 203.5 && pl.stance === 'free') this.enterHaul(false, false);
+    this.hud.warning(null);
   }
-  private shootCannon() {
-    const w = this.w,
-      c = w.cannon;
-    this.charge = c.charge = 0;
-    this.cells--;
-    this.shots++;
+  private fireBreaker() {
+    const w = this.w, c = w.breaker;
+    c.charge = 0;
     c.recoil = 1;
-    c.heat = Math.min(1, c.heat + 0.45);
-    const m = c.muzzle(V()),
-      d = c.dir(V());
-    this.bolts.push({ p: m.clone(), v: d.clone().multiplyScalar(430), t: 0 });
-    this.audio.at('cannon', m, 1.5, 1);
-    w.shake.add(0.55);
+    // Converge on the reticle from the moving muzzle, testing cover along the actual path.
+    const m = c.muzzle(V()), d = this.cam.forward(V());
+    const aim = Shield.cast(w.cam.position, d) ?? 520;
+    d.multiplyScalar(aim).add(w.cam.position).sub(m).normalize();
+    const wall = Shield.cast(m, d);
+    const hit = this.dir.trace(m, d, wall ?? 520, 430);
+    this.bolt = { p: m.clone(), d, remaining: hit.t, shield: wall !== null && hit.open, open: hit.open, origin: this.player.pos.clone() };
+    this.audio.at('cannon', m, 1.55, 0.9);
+    w.shake.add(0.54);
     this.cam.kick = 1;
-    w.lights.flash(m, COOL, 230, 0.34, 0.8);
-    w.particles.puff('glow', m, V(), 0.16, 0.9, 2.2, { heat: 9 });
-    w.particles.sparkBurst(m, d, 40, 38, 0.35, 10, 0.016);
-    for (let i = 0; i < 8; i++)
+    w.lights.flash(m, COOL, 155, 0.26, 0.7);
+    w.particles.puff('ion', m, V(), 0.19, 0.45, 1.18, { heat: 13 });
+    w.particles.sparkBurst(m, d, 32, 36, 0.35, 10, 0.012);
+    for (let i = 0; i < 6; i++)
       w.particles.puff(
         'steam',
-        m.clone().addScaledVector(d, -i * 0.4),
-        V(rnd(-3, 3), rnd(0, 2), rnd(-3, 3)).addScaledVector(d, 6),
-        rnd(0.8, 1.6),
-        0.4,
-        rnd(1.4, 2.4),
-        { alpha: 0.5, drag: 2 },
+        m.clone().addScaledVector(d, -i * 0.09),
+        V(rnd(-1, 1), rnd(0, 1), rnd(-1, 1)).addScaledVector(d, 3),
+        rnd(0.4, 1.1), 0.09, rnd(0.42, 0.87), { alpha: 0.36, drag: 2 },
       );
-    w.blasts.soil(c.group.position, 0.5);
   }
   private fly(dt: number) {
+    const b = this.bolt;
+    if (!b) return;
     const w = this.w;
-    this.bolts = this.bolts.filter((b) => {
-      const s = b.v.length(),
-        d = b.v.clone().divideScalar(s);
-      const step = s * dt;
-      b.t += dt;
-      const h = Shield.cast(b.p, d);
-      const g = w.terrain.ray(b.p, d, step + 1);
-      w.particles.spark(b.p.clone().addScaledVector(d, step), b.v.clone(), 0.1, 70, 0.22, 0);
-      w.particles.puff('glow', b.p, V(), 0.14, 1.0, 2.2, { heat: 16 });
-      w.lights.flash(b.p, COOL, 150, 0.08, 1.5);
-      if (h !== null && h <= step + 0.5) {
-        const p = b.p.clone().addScaledVector(d, h);
-        this.breakAt(p);
-        return false;
-      }
-      if (g >= 0 && g <= step) {
-        w.blasts.fuel(b.p.clone().addScaledVector(d, g), 0.7, false);
-        this.refund();
-        return false;
-      }
-      b.p.addScaledVector(b.v, dt);
-      if (b.t > 3) {
-        this.refund();
-        return false;
-      }
-      return true;
-    });
+    const step = Math.min(430 * dt, b.remaining);
+    // A tracer must die at the contact rather than carry on through the field or cover.
+    const life = Math.min(0.084, b.remaining / 430);
+    if (life > 0) w.particles.spark(b.p, b.d.clone().multiplyScalar(430), life, 70, 0.17, 0);
+    w.particles.puff('ion', b.p, V(), 0.14, 0.6, 1.9, { heat: 13 });
+    w.lights.flash(b.p, COOL, 120, 0.08, 1.5);
+    b.p.addScaledVector(b.d, step);
+    b.remaining -= step;
+    if (b.remaining > 0) return;
+    this.bolt = null;
+    if (!b.shield) {
+      if (!b.open) w.blasts.fuel(b.p, 0.7, false);
+      this.hud.radio('lead', 'c3', 2);
+      return;
+    }
+    this.shots++;
+    this.breakAt(b.p);
+    if (this.shots === 3 && this.player.stance === 'breaker') {
+      // A moving shooter may be metres away by impact. Never track them after launch.
+      this.lastShot = { at: b.origin, time: this.t };
+      this.player.restoreRifle();
+      this.audio.body('clank', 0.72, 0.84);
+      this.hud.objective('o_leave', 'o_leave2');
+    }
   }
-  private refund() {
-    this.cells++;
-    this.shots--;
-    this.hud.radio('lead', 'c3', 2);
+  get retaliation() {
+    return this.lastShot?.at;
+  }
+  get retaliated() {
+    return this.counterHit > 0;
   }
   private breakAt(p: THREE.Vector3) {
     const w = this.w,
       u = w.shield.u,
       n = this.shots;
-    if (n === 1) u.uBreakAt.value.copy(p);
+    u.uBreakAt.value.copy(p);
     w.shield.hit(p, 1.6 + n * 0.5, 3.4, 0);
     this.breakTo = [0.42, 0.72, 1.05][Math.min(2, n - 1)];
     this.breakHold = n >= 3 ? 2.0 : 6.5;
@@ -961,7 +955,6 @@ export class Mission {
     this.go('haul');
     this.checkpoint = mid ? 'haul2' : 'haul';
     if (fresh) {
-      w.cannon.wreck(true);
       if (mid) {
         w.sled.place(0.4, -201, 0);
         this.player.spawn(0.6, -199, 0);
@@ -1121,7 +1114,6 @@ export class Mission {
     this.go('under');
     this.checkpoint = 'under';
     if (fresh) {
-      w.cannon.wreck(true);
       w.sled.place(0, SHIELD_Z - 13, 0);
       this.player.spawn(0.5, SHIELD_Z - 11, 0);
       w.soldiers.spawnWave(5, () => [rnd(-40, 40), rnd(RIDGE_Z + 4, RIDGE_Z + 18)]);
@@ -1353,10 +1345,10 @@ export class Mission {
     this.cam.cine = {
       p: e.clone().add(V(k * 0.22, k * 0.06, -k * 0.2)),
       // the whole shield at first, then down with the falling stone
-      look: V(-6, 98 - ss(5.6, 13, k) * 55, WEAPON_Z),
-      fov: 60 - ss(4.6, 13, k) * 15,
+      look: V(-6, 122 - ss(5.6, 13, k) * 76, WEAPON_Z),
+      fov: 67 - ss(4.6, 13, k) * 22,
     };
-    // the field that kept the warheads out now keeps the blast in
+    // the field that kept the warhead out now keeps the blast in
     u.uContain.value =
       k < 5.6 ? ss(0, 1.3, k) * (0.72 + 0.28 * Math.sin(k * 9) * ss(3, 5.6, k) + ss(2, 5.6, k) * 0.35) : Math.max(0, 1.2 - (k - 5.6) * 2.2);
     if (k < 5.6 && Math.random() < dt * 8) {
@@ -1497,7 +1489,9 @@ export class Mission {
       this.flash = Math.max(0, F - dt * (F * 2.6 + 0.15));
     } else G.uFlash.value.set(0, 0, 0);
     if (pl.stance === 'dead') {
-      this.fly(dt);
+      w.warhead.hide();
+      w.pipe.post.uStrike.value = 0;
+      this.hud.flash(0);
       return;
     }
     switch (this.phase) {
@@ -1526,7 +1520,6 @@ export class Mission {
         this.updateEnding(dt);
         break;
     }
-    if (this.phase !== 'cannon') this.fly(dt);
   }
   get overloadLevel() {
     return this.overload;

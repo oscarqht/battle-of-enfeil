@@ -36,6 +36,17 @@ export class Shaker {
   }
 }
 
+interface HotSpot {
+  p: THREE.Vector3;
+  owner: object;
+  follow: (p: THREE.Vector3) => boolean;
+  hull: boolean;
+  age: number;
+  life: number;
+  next: number;
+  smoke: number;
+}
+
 /** Composite explosions: light, fireball, smoke, soil, sparks, scorch and shake from one call. */
 export class Blasts {
   constructor(
@@ -47,6 +58,93 @@ export class Blasts {
     private sfx: Sfx,
     private cam: () => THREE.Vector3,
   ) {}
+
+  private fires: HotSpot[] = [];
+
+  reset() {
+    this.fires.length = 0;
+  }
+
+  /** A hot scar stays on the struck plate. Detached spray, flames and smoke move independently. */
+  ignite(
+    p: THREE.Vector3,
+    d: THREE.Vector3,
+    normal: THREE.Vector3,
+    hull: boolean,
+    owner: object,
+    follow: HotSpot['follow'],
+  ) {
+    const ground = this.terrain.at(p.x, p.z);
+    const spray = d.clone().reflect(normal).addScaledVector(normal, 0.38).normalize();
+    this.fx.sparkBurst(p, spray, hull ? 28 : 16, hull ? 28 : 10, 0.84, 12, hull ? 0.021 : 0.0055, ground);
+    this.fx.puff('glow', p, V(), hull ? 0.25 : 0.13, hull ? 1.2 : 0.22, hull ? 3.4 : 0.62, { heat: 15 });
+    if (!hull) {
+      this.lights.flash(p, FIRE, 31, 0.21, 0.38);
+      this.sfx.at('sizzle', p, 0.44);
+    }
+
+    // Several hundred bolts can arrive in a salvo. Feed existing fires instead of stacking emitters.
+    let count = 0;
+    for (const f of this.fires) {
+      if (f.owner !== owner || !f.follow(f.p)) continue;
+      if (f.p.distanceToSquared(p) < (hull ? 8 : 1)) {
+        f.age = 0;
+        return;
+      }
+      count++;
+    }
+    if (count >= (hull ? 4 : 1)) return;
+    if (hull) {
+      // One metal crack per new puncture, even when a burst lands on the same plate.
+      this.lights.flash(p, FIRE, 195, 0.27, 1.35);
+      this.sfx.at('clank', p, 0.85, 0.64);
+      this.sfx.at('sizzle', p, 0.63, 0.77);
+    }
+    if (this.fires.length >= 32) this.fires.shift();
+    this.fires.push({ p: p.clone(), hull, owner, follow, age: 0, life: hull ? r(9, 15) : r(0.72, 1.18), next: 0, smoke: 0 });
+  }
+
+  update(dt: number) {
+    if (dt <= 0) return;
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      f.age += dt;
+      if (f.age >= f.life || !f.follow(f.p)) {
+        this.fires.splice(i, 1);
+        continue;
+      }
+      const { p, hull } = f;
+      const far = p.distanceToSquared(this.cam()) > 110 * 110;
+      const heat = Math.min(1, (1 - f.age / f.life) * 2.7);
+      const size = (hull ? 1.75 : 0.235) * (0.4 + heat * 0.6);
+      f.next -= dt;
+      f.smoke -= dt;
+      if (f.next <= 0) {
+        f.next += far ? 0.14 : 0.064;
+        const s = size * r(0.78, 1.28);
+        const at = p.clone().add(V(r(-0.25, 0.25) * s, 0.04, r(-0.23, 0.23) * s));
+        const up = V(r(0.1, 0.82), r(0.64, 1.85), r(-0.14, 0.51)).multiplyScalar(s);
+        this.fx.puff('flame', at, up, hull ? r(0.4, 0.84) : r(0.17, 0.35), s * 0.58, 1.38 * s, { heat, lift: 1.5, alpha: 0.9 });
+        this.fx.puff('glow', at, up, 0.29, 0.8 * s, 1.65 * s, { heat: heat * 2.4 });
+        if (!far) {
+          // Slow fragments rise in the convection column before falling back down.
+          for (let j = 0; j < (hull ? 3 : 1); j++) {
+            const wind = V(r(-0.74, 1.85), r(1.4, 4.3), r(-0.84, 1.05)).multiplyScalar(Math.sqrt(s));
+            this.fx.spark(at, wind, r(0.65, 2.2), r(4, 11) * heat, hull ? 0.019 : 0.005, r(0.08, 0.38));
+          }
+        }
+      }
+      if (f.smoke <= 0) {
+        f.smoke += far ? 0.39 : 0.22;
+        const at = p.clone().add(V(0, 0.57 * size, 0));
+        const drift = V(r(0.5, 1.8), r(1.8, 3.6), r(0.2, 0.78)).multiplyScalar(Math.sqrt(size));
+        this.fx.puff('smoke', at, drift, hull ? r(3.2, 6.8) : r(1.1, 2.1), 0.52 * size, 2.65 * size, {
+          drag: 0.32, lift: 0.6, alpha: 0.28 + 0.29 * heat,
+        });
+        if (hull && !far) this.lights.flash(at, FIRE, 24 * size * size, 0.52, size * 0.85);
+      }
+    }
+  }
 
   private feel(p: THREE.Vector3, k: number) {
     const d = p.distanceTo(this.cam());
@@ -163,11 +261,13 @@ export class Blasts {
           lift: 0.4,
           alpha: 0.34,
         });
-    } else if (Math.random() < 0.4)
-      this.fx.puff('smoke', p, V(r(-1, 1), r(1, 3), r(-1, 1)), r(1, 2), 0.25 * s, r(1.1, 2) * s, { alpha: 0.4, lift: 0.6 });
+    } else if (Math.random() < 0.4) {
+      this.fx.puff('smoke', p, V(r(-0.3, 1), r(1, 3), r(-0.5, 1)), r(1, 2), 0.25 * s, r(1.1, 2) * s, { alpha: 0.4, lift: 0.6 });
+      this.fx.puff('flame', p, V(-d.x, 0.45, -d.z), r(0.26, 0.7), 0.19 * s, 0.67 * s);
+    }
     this.fx.sparkBurst(
       p,
-      V(-d.x * 0.5, 0.9, -d.z * 0.5),
+      on === 'ground' ? V(d.x, Math.abs(d.y) + 0.45, d.z) : V(-d.x, 0.42 - d.y, -d.z),
       Math.round((on === 'ground' ? 4 : 8) * (far < 90 ? 1 : 0.5) + Math.random()),
       19,
       0.85,

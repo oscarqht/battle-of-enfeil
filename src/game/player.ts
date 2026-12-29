@@ -5,16 +5,16 @@ import type { Audio } from '../audio/engine';
 import { Shield } from '../fx/shield';
 import type { Cause } from './i18n';
 import type { Input } from './input';
-import { BENEATH, CROUCHED, GUNNER, HAULING, SHOULDER, type CameraRig } from './camera';
+import { AIMING, AIMING_LOW, BENEATH, CROUCHED, HAULING, SHOULDER, type CameraRig } from './camera';
 import type { Victim } from './director';
 import type { World } from './world';
 
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
-export type Stance = 'cabin' | 'free' | 'haul' | 'cannon' | 'arm' | 'dead' | 'locked';
+export type Stance = 'cabin' | 'free' | 'haul' | 'breaker' | 'arm' | 'dead' | 'locked';
 const P1 = new THREE.Vector3(),
   P2 = new THREE.Vector3();
 
-/** Player control: movement, stamina, exposure to the weapon, hauling and mounted fire. */
+/** Player control: movement, stamina, exposure to the weapon, hauling and two-handed fire. */
 export class Player implements Victim {
   stance: Stance = 'locked';
   hp = 100;
@@ -29,6 +29,7 @@ export class Player implements Victim {
   private hurtAt = -9;
   private time = 0;
   private shotT = 0;
+  private waitForRelease = false;
   private pushV = new THREE.Vector3();
   why: Cause | '' = '';
   onDeath: () => void = () => {};
@@ -78,7 +79,8 @@ export class Player implements Victim {
     this.stamina = 1;
     this.crouched = false;
     this.dive = this.diveCool = 0;
-    this.winded = false;
+    this.winded = this.waitForRelease = false;
+    this.shotT = this.aimHold = this.cam.kick = 0;
     this.stance = stance;
     this.cam.yaw = yaw;
     this.cam.pitch = 0;
@@ -162,17 +164,14 @@ export class Player implements Victim {
       this.speed = damp(this.speed, 0, 8, dt);
       return;
     }
-    if (this.stance === 'cannon') {
-      this.gunner(dt);
-      return;
-    }
     if (this.stance === 'arm') {
       this.arming(dt);
       return;
     }
     const mx = (i.held('KeyD', 'ArrowRight') ? 1 : 0) - (i.held('KeyA', 'ArrowLeft') ? 1 : 0),
       mz = (i.held('KeyW', 'ArrowUp') ? 1 : 0) - (i.held('KeyS', 'ArrowDown') ? 1 : 0);
-    const haul = this.hauling;
+    const haul = this.hauling,
+      heavy = this.stance === 'breaker';
     const mag = Math.hypot(mx, mz) || 1;
     const s = Math.sin(this.cam.yaw),
       c = Math.cos(this.cam.yaw);
@@ -182,21 +181,23 @@ export class Player implements Victim {
     if (i.pressed('KeyC') && !haul) this.crouched = !this.crouched;
     if (this.stamina <= 0.01) this.winded = true;
     if (this.stamina > 0.3) this.winded = false;
-    const sprint = i.held('ShiftLeft', 'ShiftRight') && moving && !this.winded && (haul || !this.crouched || mz > 0);
+    const sprint = !heavy && i.held('ShiftLeft', 'ShiftRight') && moving && !this.winded && (haul || !this.crouched || mz > 0);
     this.heaving = haul && sprint;
     if (sprint && !haul) this.crouched = false;
     this.stamina = Math.min(1, Math.max(0, this.stamina + dt * (sprint ? (haul ? -0.13 : -0.115) : 0.17)));
-    const firing = i.fire && !haul && !sprint && this.dive <= 0;
+    if (!i.fire) this.waitForRelease = false;
+    const firing = i.fire && !heavy && !this.waitForRelease && !haul && !sprint && this.dive <= 0;
     this.aimHold = firing ? 0.7 : Math.max(0, this.aimHold - dt);
-    const aiming = this.aimHold > 0 && !haul;
+    const aiming = heavy || (this.aimHold > 0 && !haul);
     let top = haul ? (this.slow ? (sprint ? 2.4 : 1.55) : sprint ? 2.95 : 1.95) : sprint ? 6.0 : this.crouched ? 2.1 : aiming ? 2.3 : 4.3;
+    if (heavy) top = this.crouched ? 0.9 : 1.62;
     const water = w.terrain.at(this.pos.x, this.pos.z) < -0.08;
     if (water) top *= 0.86;
     if (haul) {
       const slope = w.terrain.at(this.pos.x + wx, this.pos.z + wz) - this.pos.y;
       top *= Math.min(1.1, Math.max(0.6, 1 - slope * 0.55));
     }
-    if (i.pressed('Space') && !haul && this.dive <= 0 && this.diveCool <= 0) {
+    if (i.pressed('Space') && !heavy && !haul && this.dive <= 0 && this.diveCool <= 0) {
       this.dive = 0.62;
       this.diveCool = 1.5;
       const dx = moving ? wx : -s,
@@ -247,7 +248,7 @@ export class Player implements Victim {
     this.speed = damp(this.speed, Math.hypot(this.pos.x - ox, this.pos.z - oz) / Math.max(dt, 1e-3), 14, dt);
     p.x = this.pos.x;
     p.z = this.pos.z;
-    this.w.soldiers.locomote(this.body, haul ? this.speed : this.speed, dt);
+    this.w.soldiers.locomote(this.body, this.speed, dt);
     this.pos.y = p.y;
     const face = aiming ? this.cam.yaw : moving && this.speed > 0.4 ? Math.atan2(-this.vel.x, -this.vel.z) : p.yaw;
     if (this.dive <= 0) p.yaw += turn(p.yaw, face) * Math.min(1, dt * (haul ? 3 : 10));
@@ -260,11 +261,20 @@ export class Player implements Victim {
     p.prone = damp(p.prone, this.dive > 0.12 ? 1 : 0, this.dive > 0.12 ? 11 : 6, dt);
     p.aim = damp(p.aim, aiming ? 1 : 0, 12, dt);
     p.haul = damp(p.haul, this.towing ? 1 : 0, 7, dt);
-    p.gun = !haul;
+    p.gun = !haul && !heavy;
     p.cower = damp(p.cower, !haul && this.crouched && this.exposure < 0.1 && w.weapon.charge > 0.9 ? 1 : 0, 7, dt);
     p.flinch = damp(p.flinch, 0, 14, dt);
-    p.lean = damp(p.lean, haul ? (this.heaving ? -0.16 : 0) * -1 : 0, 5, dt);
+    p.lean = damp(p.lean, haul && this.heaving ? 0.16 : 0, 5, dt);
     this.cam.want = haul ? (this.insideShield(8) ? BENEATH : HAULING) : this.crouched ? CROUCHED : SHOULDER;
+    if (heavy) {
+      const gun = w.breaker;
+      this.cam.want = this.crouched ? AIMING_LOW : AIMING;
+      p.lookYaw = dy;
+      p.twist = damp(p.twist, -0.32, 9, dt);
+      p.lean = 0.11 + gun.charge * 0.055 - gun.recoil ** 2 * 0.28;
+      p.flinch = gun.recoil ** 2 * 0.8;
+      gun.shoulder(p, this.cam.pitch, dt);
+    } else p.twist = damp(p.twist, 0, 10, dt);
     this.cam.target.copy(this.pos);
     this.shotT -= dt;
     if (firing && p.aim > 0.8 && this.shotT <= 0) {
@@ -274,53 +284,25 @@ export class Player implements Victim {
       this.w.soldiers.hooks.muzzle(this.body);
     }
   }
-  private gunner(dt: number) {
-    const c = this.w.cannon,
-      p = this.body.pose,
-      m = this.input.look();
-    c.aim(-m.x * 0.0011, -m.y * 0.0011);
-    const s = c.seat(P1);
-    this.pos.set(s.x, this.w.terrain.at(s.x, s.z), s.z);
-    p.x = s.x;
-    p.z = s.z;
-    p.y = damp(p.y, this.pos.y, 10, dt);
-    p.yaw = c.group.rotation.y + c.yaw * 0.6;
-    p.speed = damp(p.speed, 0, 9, dt);
-    p.breath += dt * 2;
-    p.crouch = damp(p.crouch, 0.24, 6, dt);
-    p.aim = damp(p.aim, 0, 9, dt);
-    p.lookYaw = c.yaw * 0.4;
-    p.lookPitch = c.pitch;
-    p.gun = false;
-    p.grip = damp(p.grip, 1, 9, dt);
-    [p.gripR, p.gripL] = c.grips();
-    p.lean = damp(p.lean, 0.14 - c.recoil * 0.12, 8, dt);
-    this.cam.want = GUNNER;
-    this.cam.target.copy(this.pos);
-    this.cam.yaw = c.group.rotation.y + c.yaw;
-    this.cam.pitch = c.pitch * 0.94 - 0.015;
-    this.cam.solidArm = false;
-    this.speed = 0;
-    this.exposure = 0.2;
-  }
-  mount() {
-    this.stance = 'cannon';
+  collectBreaker() {
+    this.stance = 'breaker';
+    this.dive = 0;
     this.crouched = false;
-    this.vel.set(0, 0, 0);
-    this.w.cannon.reset();
+    this.vel.clampLength(0, 1.62);
+    const p = this.body.pose;
+    p.gun = false;
+    p.yaw = this.cam.yaw;
+    p.lookYaw = 0;
+    this.w.breaker.shoulder(p, this.cam.pitch, 0);
   }
-  dismount(back = true) {
+  restoreRifle() {
     const p = this.body.pose;
     this.stance = 'free';
     p.grip = 0;
     p.gripL = p.gripR = null;
     p.gun = true;
-    p.lean = 0;
-    this.cam.solidArm = true;
-    if (back) {
-      const d = new THREE.Vector3(0.6, 0, 1).applyQuaternion(this.w.cannon.group.quaternion);
-      this.vel.set(d.x * 4, 0, d.z * 4);
-    }
+    this.waitForRelease = this.input.fire;
+    this.w.breaker.discard();
   }
   grab() {
     const s = this.w.sled,

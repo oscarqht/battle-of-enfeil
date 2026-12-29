@@ -18,7 +18,17 @@ export interface Snap {
   why: string;
   speed: number;
   beam: { active: boolean; state: 'idle' | 'charge' | 'sweep'; cool: number; eta: number; lock: boolean; hit: [number, number, number] };
-  cannon: { yaw: number; pitch: number; shots: number; wrecked: boolean; x: number; z: number };
+  cannon: {
+    yaw: number;
+    pitch: number;
+    shots: number;
+    charge: number;
+    recoil: number;
+    wrecked: boolean;
+    target?: [number, number, number];
+    x: number;
+    z: number;
+  };
   sled: { x: number; z: number; yaw: number };
   spots: [number, number, number][];
   alive: number;
@@ -346,7 +356,7 @@ export class Bot {
         if (s.t > 2.6) await this.crouch(s, true);
         await this.turn(
           wrap(Math.atan2(s.pos[0], s.pos[2] - s.weapon) - s.yaw),
-          (s.t < 9 ? 0.24 : s.t < 17 ? 0.3 : 0.2) - s.pitch,
+          (s.t < 6 ? 0.24 : s.t < 9.7 ? 0.64 : s.t < 17 ? 0.46 : 0.2) - s.pitch,
           0.0021,
           0.0019,
           2.2,
@@ -420,35 +430,33 @@ export class Bot {
   }
 
   private async cannon(s: Snap) {
-    if (s.stance === 'cannon') {
-      await this.hold([]);
-      if (s.beam.lock) {
-        await this.mouse(false);
-        await this.tap('KeyE');
-        return;
-      }
-      const tp = 0.36 + s.cannon.shots * 0.004,
-        ty = 0.035;
-      await this.turn(ty - s.cannon.yaw, tp - s.cannon.pitch, 0.0011, 0.0011, 3.2, 0.7);
-      const on = Math.abs(ty - s.cannon.yaw) < 0.05 && Math.abs(tp - s.cannon.pitch) < 0.05;
-      await this.mouse(on && s.cannon.shots < 3);
+    if (s.stance === 'breaker') {
+      const yaw = wrap(Math.atan2(s.pos[0], s.pos[2] - s.weapon) - s.yaw);
+      const pitch = 0.36 - s.pitch;
+      await this.turn(yaw, pitch);
+      const on = Math.abs(yaw) < 0.05 && Math.abs(pitch) < 0.05;
+      await this.hold(on ? [s.cannon.shots === 1 ? 'KeyD' : 'KeyA'] : []);
+      await this.mouse(on);
       return;
     }
     await this.mouse(false);
-    const sx = s.cannon.x,
-      sz = s.cannon.z + 1.55;
-    if (s.beam.lock || s.cannon.shots >= 3) {
-      const d = await this.go(s, sx - 9, sz + 11, { sprint: true, look: [sx - 12, sz + 30] });
-      if (d < 1) await this.crouch(s, true);
+    if (s.cannon.target) {
+      if (!s.beam.lock && !s.cannon.wrecked) return this.hold([]);
+      const [x, , z] = s.cannon.target;
+      const d = await this.go(s, x - 9, z + 11, { sprint: true, look: [x - 12, z + 30] });
+      if (d < 1) {
+        await this.crouch(s, true);
+        await this.gaze(s, x, 2.5, z);
+      }
       return;
     }
+    const { x, z } = s.cannon;
     if (s.crouched) await this.crouch(s, false);
-    if (s.pos[2] < s.ridge - 4) await this.travel(s, sx, sz + 0.5, { sprint: true, stop: 1.1 });
-    else await this.travel(s, -7, s.ridge - 7, { sprint: true, stop: 1.4, clear: 0.6 });
-    if (Math.hypot(sx - s.pos[0], sz - s.pos[2]) < 2.0) {
+    if (Math.hypot(x - s.pos[0], z - s.pos[2]) < 2.25) {
       await this.hold([]);
       await this.tap('KeyE');
-    }
+    } else if (s.pos[2] < s.ridge - 4) await this.travel(s, x, z + 1.45, { sprint: true, stop: 0.55 });
+    else await this.travel(s, -7, s.ridge - 7, { sprint: true, stop: 1.4, clear: 0.6 });
   }
 
   private hitch(s: Snap): [number, number] {

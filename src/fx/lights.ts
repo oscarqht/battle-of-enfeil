@@ -19,14 +19,11 @@ export class Lights {
   private live: Light[] = [];
   flash(p: THREE.Vector3, c: THREE.Color, intensity: number, life: number, radius = 1) {
     this.live.push({ p: p.clone(), c, i: intensity, t: 0, life, r: radius, within: false, seen: 1 });
-    if (this.live.length > 40)
-      this.live.splice(
-        Math.max(
-          0,
-          this.live.findIndex((l) => l.life < 0.4),
-        ),
-        1,
-      ); // brief impact flashes give way before a fireball does
+    if (this.live.length > 40) {
+      // Keep steady lights such as the pickup beacon, then favour long-lived fireballs.
+      const brief = this.live.findIndex((l) => !l.hold && l.life < 0.4);
+      this.live.splice(brief >= 0 ? brief : this.live.findIndex((l) => !l.hold), 1);
+    }
   }
   /** Persistent light whose strength is polled each frame; return a negative value to remove it. */
   steady(p: THREE.Vector3, c: THREE.Color, radius: number, f: () => number) {
@@ -64,9 +61,6 @@ export class Lights {
       f += (l.i * u * u * l.seen) / (l.p.distanceToSquared(p) + l.r * l.r + 4);
     }
     return f;
-  }
-  reset() {
-    this.live = this.live.filter((l) => l.hold);
   }
   clear() {
     this.live = [];

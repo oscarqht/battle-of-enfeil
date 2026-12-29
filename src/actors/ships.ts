@@ -7,6 +7,8 @@ import { FXLIB, fxMaterial } from '../fx/common';
 import { BAY } from '../world/layout';
 
 export interface Craft {
+  /** Distinguish a recycled hull slot from the craft hit by an earlier volley. */
+  generation: number;
   p: THREE.Vector3;
   q: THREE.Quaternion;
   v: THREE.Vector3;
@@ -45,6 +47,25 @@ const SLAB = [
   [0.62, 4.3],
   [-7.95, 11.85],
 ] as const;
+/** Pin a predicted hit to the closest face of the moving hull. Offsets remain in craft space. */
+export function hullContact(c: Craft, hit: THREE.Vector3) {
+  const local = hit.clone().sub(c.p).applyQuaternion(c.q.clone().invert());
+  let best = Infinity, axis = 0, sign = 1;
+  for (let i = 0; i < 3; i++) {
+    const [lo, hi] = SLAB[i], x = local.getComponent(i);
+    local.setComponent(i, THREE.MathUtils.clamp(x, lo, hi));
+    const dist = Math.min(Math.abs(x - lo), Math.abs(x - hi));
+    if (dist < best) {
+      best = dist;
+      axis = i;
+      sign = x > (lo + hi) / 2 ? 1 : -1;
+    }
+  }
+  local.setComponent(axis, SLAB[axis][sign > 0 ? 1 : 0] + sign * 0.16);
+  const normal = new THREE.Vector3().setComponent(axis, sign).applyQuaternion(c.q);
+  return { local, normal };
+}
+
 /** Clearance between the centres of two parked craft. */
 export const BERTH = 22;
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -102,6 +123,7 @@ export class Ships {
     this.refl.layers.set(1);
     for (let i = 0; i < CAP; i++)
       this.list.push({
+        generation: 0,
         p: new THREE.Vector3(),
         q: new THREE.Quaternion(),
         v: new THREE.Vector3(),
@@ -156,6 +178,7 @@ export class Ships {
       this.landed.splice(this.landed.indexOf(c), 1);
     }
     c.active = true;
+    c.generation++;
     c.burnt = c.hide = c.unloaded = c.near = false;
     c.hits = 0;
     c.armour = 15;

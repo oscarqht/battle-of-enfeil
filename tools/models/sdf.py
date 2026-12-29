@@ -288,6 +288,8 @@ def finish(f, v, t, target, res, scene=None, ao_radius=0.3, wear_h=None, mats=No
     import fast_simplification as fs
     if target and len(t) > target:
         for agg in (4, 6, 8, 10, 10, 10, 10):
+            if len(t) <= target:  # welding can already have reduced it below the requested count
+                break
             v, t = fs.simplify(v.astype(F), t.astype(np.int32), target_count=int(target), agg=agg)
             v = v.astype(F); t = t.astype(np.int32)
             if len(t) <= target * 1.1:

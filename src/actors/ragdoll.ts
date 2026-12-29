@@ -1,3 +1,4 @@
+import type { Vector3 } from 'three';
 import { B, type Rig } from './rig';
 
 const PTS = [
@@ -153,6 +154,11 @@ export class Ragdoll {
     p[b] -= x * k;
     p[b + 1] -= y * k;
     p[b + 2] -= z * k;
+  }
+  /** Interpolate chest to neck so a hot spot follows the plate as the body tumbles. */
+  chest(out: Vector3) {
+    const p = this.p;
+    return out.set(p[3] * 0.58 + p[6] * 0.42, p[4] * 0.58 + p[7] * 0.42, p[5] * 0.58 + p[8] * 0.42);
   }
   get x() {
     return this.p[0];

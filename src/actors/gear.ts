@@ -1,95 +1,105 @@
 import * as THREE from 'three';
 import type { Assets } from '../render/assets';
 import { G } from '../render/globals';
-import { PROPS } from '../render/materials';
+import { BREAKER_METAL, PROPS } from '../render/materials';
 import { drawable, surface } from '../render/surface';
-import { CANNON } from '../world/layout';
+import { BREAKER } from '../world/layout';
 import type { Terrain } from '../world/terrain';
-import type { Grip } from './rig';
+import type { Grip, Pose } from './rig';
 
-const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-
-/** Crew-served shield breaker. Yaw and pitch are relative to the mount. */
-export class Cannon {
+/** The same mesh lies across the supply crate, comes up into both hands and falls when spent. */
+export class ShieldBreaker {
   readonly group = new THREE.Group();
-  readonly pivot = new THREE.Group();
-  yaw = 0;
-  pitch = 0.1;
+  readonly pickup = new THREE.Vector3();
+  cells = 3;
   charge = 0;
-  heat = 0;
   recoil = 0;
-  wrecked = false;
-  private gun: THREE.Mesh;
-  private base: THREE.Mesh;
-  private mat: THREE.ShaderMaterial;
-  private burnt: THREE.ShaderMaterial;
-  constructor(assets: Assets, scene: THREE.Scene, terrain: Terrain) {
-    this.mat = surface(PROPS);
-    this.burnt = surface(PROPS);
-    this.burnt.uniforms.uBurn.value = 0.95;
+  private draw = 0;
+  private heat = 0;
+  private readonly mat = surface(BREAKER_METAL, { handheld: true, uniforms: { uCells: { value: 3 } } });
+  private readonly offset = new THREE.Vector3();
+  private readonly right: Grip = { p: [0, 0, 0], hand: [0, 0, 0], bar: [0, 0, 0] };
+  private readonly left: Grip = { p: [0, 0, 0], hand: [0, 0, 0], bar: [0, 0, 0] };
+  private dropTime = 0;
+  private readonly dropStart = new THREE.Vector3();
+  private readonly dropEnd = new THREE.Vector3();
+  private readonly dropRotation = new THREE.Quaternion();
+  private readonly resting = new THREE.Quaternion();
+
+  constructor(assets: Assets, scene: THREE.Scene, private terrain: Terrain) {
     const g = assets.props.geo;
-    this.base = drawable(new THREE.Mesh(g.cannonBase0, this.mat));
-    this.gun = drawable(new THREE.Mesh(g.cannonGun0, this.mat));
-    this.pivot.position.y = 1.45;
-    this.pivot.add(this.gun);
-    this.group.add(this.base, this.pivot);
-    this.group.position.set(CANNON.x, terrain.at(CANNON.x, CANNON.z), CANNON.z);
-    this.group.rotation.y = CANNON.yaw;
+    this.group.add(drawable(new THREE.Mesh(g.breaker0, this.mat)));
+    const lite = surface(BREAKER_METAL, { lite: true, uniforms: { uHeat: this.mat.uniforms.uHeat } });
+    const mirror = new THREE.Mesh(g.breaker1, lite);
+    mirror.layers.set(1);
+    this.group.add(mirror);
     scene.add(this.group);
-    const lite = surface(PROPS, { lite: true });
-    for (const [n, par] of [
-      ['cannonBase1', this.group],
-      ['cannonGun1', this.pivot],
-    ] as const) {
-      const m = new THREE.Mesh(g[n], lite);
-      m.layers.set(1);
-      par.add(m);
-    }
+    const { x, z, scale } = BREAKER;
+    this.pickup.set(x, terrain.at(x, z) + 1.22 * scale - 0.05 + 0.086, z);
+    this.reset();
   }
+
   reset() {
-    this.yaw = 0;
-    this.pitch = 0.1;
-    this.charge = this.heat = this.recoil = 0;
-    this.wreck(false);
+    this.cells = 3;
+    this.charge = this.heat = this.recoil = this.draw = this.dropTime = 0;
+    this.group.visible = false;
+    this.group.rotation.set(0, BREAKER.yaw - Math.PI / 2, 0);
+    this.group.position.copy(this.pickup).add(this.offset.set(0, 0, 0.32).applyQuaternion(this.group.quaternion));
   }
-  wreck(on: boolean) {
-    this.wrecked = on;
-    this.gun.material = this.base.material = on ? this.burnt : this.mat;
-    if (on) {
-      this.pitch = -0.28;
-      this.yaw = 0.35;
-    }
+
+  /** Pivot at the butt, then place both IK targets in the moving gun's frame. */
+  shoulder(p: Pose, pitch: number, dt: number) {
+    this.draw = Math.min(1, this.draw + dt * 2.25);
+    const lower = (1 - this.draw) ** 2, kick = this.recoil ** 2;
+    const step = Math.min(1, p.speed / 1.6) * Math.sin(p.phase * Math.PI * 2);
+    const buzz = this.charge ** 2 * Math.sin(G.uTime.value * 86);
+    const yaw = p.yaw + p.lookYaw;
+    const g = this.group;
+    g.rotation.set(pitch - lower * 0.52 + kick * 0.26 + buzz * 0.003, yaw + lower * 0.42, -0.055 + kick * 0.12 + step * 0.021, 'YXZ');
+    const x = 0.195 + step * 0.014, z = -0.04 - lower * 0.09;
+    g.position.set(
+      p.x + Math.cos(yaw) * x + Math.sin(yaw) * z,
+      p.y + 1.426 - p.crouch * 0.405 - lower * 0.255 - step * step * 0.019 + Math.sin(p.breath) * 0.006,
+      p.z - Math.sin(yaw) * x + Math.cos(yaw) * z,
+    );
+    g.position.add(this.offset.set(0, -0.125, -0.251 + 0.104 * kick + buzz * 0.003).applyQuaternion(g.quaternion));
+    const grip = (target: Grip, front: boolean) => {
+      const v = this.offset;
+      v.set(0, front ? -0.019 : 0, front ? -0.207 : 0).applyQuaternion(g.quaternion).add(g.position).toArray(target.p);
+      v.set(front ? 0.66 : -0.18, front ? 0.42 : -0.2, -1).applyQuaternion(g.quaternion).toArray(target.hand);
+      v.set(0, 1, front ? -0.23 : -0.26).applyQuaternion(g.quaternion).toArray(target.bar);
+    };
+    grip(this.right, false);
+    grip(this.left, true);
+    p.gripR = this.right;
+    p.gripL = this.left;
+    p.grip = 1;
   }
-  aim(dy: number, dp: number) {
-    this.yaw = clamp(this.yaw + dy, -0.55, 0.55);
-    this.pitch = clamp(this.pitch + dp, -0.08, 0.62);
+
+  discard() {
+    const g = this.group;
+    this.dropStart.copy(g.position);
+    this.dropRotation.copy(g.quaternion);
+    this.dropEnd.copy(g.position).add(this.offset.set(0.45, 0, -0.36).applyQuaternion(g.quaternion));
+    this.dropEnd.y = this.terrain.at(this.dropEnd.x, this.dropEnd.z) + 0.085;
+    this.resting.setFromEuler(new THREE.Euler(0, g.rotation.y + 0.55, -Math.PI / 2, 'YXZ'));
+    this.dropTime = 0.56;
   }
   update(dt: number) {
-    this.recoil = Math.max(0, this.recoil - dt * 1.9);
-    this.heat = Math.max(0, this.heat - dt * 0.12);
-    this.pivot.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    this.gun.position.z = this.recoil * this.recoil * 0.55 + this.charge * Math.sin(G.uTime.value * 70) * 0.004;
-    this.mat.uniforms.uHeat.value = this.charge * 9 + this.heat * 4;
-    this.group.updateMatrixWorld();
+    this.recoil = Math.max(0, this.recoil - dt * 2.15);
+    this.heat = Math.max(this.recoil, this.heat - dt * 0.59);
+    const pulse = 1 + 0.16 * Math.sin(G.uTime.value * (12 + this.charge * 14));
+    this.mat.uniforms.uCells.value = this.cells;
+    this.mat.uniforms.uHeat.value = pulse * this.charge ** 2 * 24 + this.heat * 6;
+    if (this.dropTime <= 0) return;
+    this.dropTime = Math.max(0, this.dropTime - dt);
+    const t = 1 - this.dropTime / 0.56;
+    this.group.position.lerpVectors(this.dropStart, this.dropEnd, t);
+    this.group.position.y += 1.52 * t * (1 - t);
+    this.group.quaternion.slerpQuaternions(this.dropRotation, this.resting, t);
   }
   muzzle(out: THREE.Vector3) {
-    return out.set(0, 0, -4.0).applyMatrix4(this.pivot.matrixWorld);
-  }
-  dir(out: THREE.Vector3) {
-    return out.set(0, 0, -1).transformDirection(this.pivot.matrixWorld);
-  }
-  /** Operator stance and hand grips. */
-  seat(out: THREE.Vector3) {
-    return out.set(0, 0, 1.52).applyMatrix4(this.group.matrixWorld);
-  }
-  grips(): [Grip, Grip] {
-    const f = (x: number): Grip => {
-      const p = new THREE.Vector3(x, -0.075, 1.025).applyMatrix4(this.pivot.matrixWorld),
-        h = new THREE.Vector3(-Math.sign(x) * 0.18, -0.12, -1).transformDirection(this.pivot.matrixWorld),
-        b = new THREE.Vector3(0, 1, -0.25).transformDirection(this.pivot.matrixWorld);
-      return { p: [p.x, p.y, p.z], hand: [h.x, h.y, h.z], bar: [b.x, b.y, b.z] };
-    };
-    return [f(0.27), f(-0.27)];
+    return out.set(0, 0.125, -0.91).applyQuaternion(this.group.quaternion).add(this.group.position);
   }
 }
 

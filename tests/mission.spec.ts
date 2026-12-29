@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { Bot, snap } from './bot';
-import { launch, retry, timing, watch, type Timing } from './harness';
+import { test, launch, retry, timing, watch, type Timing } from './harness';
 
-test('由太空降落玩到引爆結局，全程真鍵鼠', async ({ page, browser }) => {
+test('由太空降落玩到引爆結局，全程真鍵鼠', async ({ page }) => {
   const issues = watch(page);
   const size = process.env.SB_SIZE?.split('x').map(Number),
     quality = process.env.SB_QUALITY;
@@ -61,7 +61,7 @@ test('由太空降落玩到引爆結局，全程真鍵鼠', async ({ page, brows
   }
   const order = seen.filter((p, i) => seen.indexOf(p) === i);
   expect(order).toEqual(['drop', 'advance', 'strike', 'cannon', 'haul', 'breach', 'under', 'ending']);
-  expect(shots, '破盾炮三發都要親手打出').toBe(3);
+  expect(shots, '破盾槍三發都要親手命中護盾').toBe(3);
   expect(inside, 'Stone Burner 要由地面穿過護盾').toBe(true);
   expect(towed, '拖行距離').toBeGreaterThan(150);
   await expect(page.getByRole('heading', { name: 'Okimora destroyed' })).toBeVisible({ timeout: 10_000 });
@@ -79,7 +79,7 @@ test('由太空降落玩到引爆結局，全程真鍵鼠', async ({ page, brows
     JSON.stringify(
       {
         when: new Date().toISOString(),
-        browser: `Chrome ${browser.version()}`,
+        browser: `Chrome ${page.context().browser()?.version()}`,
         headless: process.env.SB_HEADED !== '1',
         gpu,
         cpu: cpus()[0].model,
@@ -88,6 +88,10 @@ test('由太空降落玩到引爆結局，全程真鍵鼠', async ({ page, brows
         quality: quality ?? 'auto',
         render: s.size,
         wallSeconds: Math.round((Date.now() - t0) / 1000),
+        phases: order,
+        shieldHits: shots,
+        crossedWithSled: inside,
+        outcome: s.state,
         deaths,
         towedMetres: Math.round(towed),
         casualties: s.casualties,

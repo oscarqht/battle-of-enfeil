@@ -1,7 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { Bot, snap } from './bot';
+import type { Game } from '../src/game/game';
+import { B } from '../src/actors/rig';
+import { RETALIATION, STONE } from '../src/world/layout';
 import { LANGS, TEXT, syllables } from '../src/game/i18n';
-import { launch, pass, retry, until, watch } from './harness';
+import { test, launch, pass, retry, until, watch } from './harness';
 
 const shield = (p: Page) =>
   p.evaluate(() => {
@@ -112,34 +115,153 @@ test('掩體避傷：匿喺掩體無損，企喺空地會死，再由檢查點�
   expect(s.hp).toBe(100);
 });
 
-test('軌道核打擊畀護盾擋下，伏低先冇事', async ({ page }) => {
+test('一次一枚軌道核彈，背向都全屏閃黃，重試重設，伏低先冇事', async ({ page }) => {
   await launch(page, 'strike');
+  const trace = await page.evaluateHandle(() => {
+    const g = (window as unknown as { __sb: Game }).__sb;
+    const w = g.world, head = w.warhead;
+    const approach = head.approach.bind(head), detonate = g.audio.orbitalStrike.bind(g.audio);
+    const wave = g.mission['shockRing'].bind(g.mission), render = w.render.bind(w);
+    const record = { inbound: 0, explosions: 0, waves: 0, yellow: [] as number[], hud: [] as string[] };
+    head.approach = (remaining, dt) => {
+      if (!head.body.visible) record.inbound++;
+      approach(remaining, dt);
+    };
+    g.audio.orbitalStrike = () => {
+      record.explosions++;
+      detonate();
+    };
+    g.mission['shockRing'] = (radius) => {
+      record.waves++;
+      wave(radius);
+    };
+    w.render = () => {
+      render();
+      if (w.pipe.post.uStrike.value < 1 || record.yellow.length === record.explosions) return;
+      const gl = w.pipe.renderer.getContext(), x = gl.drawingBufferWidth, y = gl.drawingBufferHeight;
+      const pixels = new Uint8Array(x * y * 4);
+      gl.readPixels(0, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let n = 0;
+      for (let i = 0; i < pixels.length; i += 4)
+        if (pixels[i] > 245 && pixels[i + 1] > 225 && pixels[i + 2] < 150) n++;
+      record.yellow.push(n / (x * y));
+      record.hud.push(getComputedStyle(document.querySelector('.cover')!).visibility);
+    };
+    return record;
+  });
   const bot = new Bot(page);
   const s = await bot.run((q) => q.t > 13, 30);
   expect(s.hp, '伏喺戰壕').toBe(100);
   expect(s.crouched).toBe(true);
   await pass(page, 6);
   expect(await shield(page)).toMatchObject({ power: 1, weapon: true });
-  await page.evaluate(() => (window as unknown as { __sb: { begin(c: string): void } }).__sb.begin('strike'));
+  expect(await trace.jsonValue()).toEqual({ inbound: 1, explosions: 1, waves: 1, yellow: [1], hud: ['hidden'] });
+  await page.evaluate(() => (window as unknown as { __sb: Game }).__sb.pause());
+  await retry(page);
+  expect(await snap(page)).toMatchObject({ phase: 'strike', hp: 100, retries: 1 });
   await page.keyboard.down('KeyS');
   await pass(page, 1.5);
   await page.keyboard.up('KeyS');
+  await page.evaluate(() => {
+    (window as unknown as { __sb: Game }).__sb.cam.yaw = Math.PI;
+  });
   const hit = await until(page, '衝擊波', (q) => q.t > 11.6 || q.state === 'dead', 20);
   expect(hit.hp, '企喺空地會畀衝擊波打傷').toBeLessThan(80);
+  expect(Math.cos(hit.yaw)).toBeLessThan(-0.95);
+  expect(await trace.jsonValue()).toEqual({ inbound: 2, explosions: 2, waves: 2, yellow: [1, 1], hud: ['hidden', 'hidden'] });
 });
 
-test('破盾炮：親手打三發，護盾裂開再埋口，炮位畀反擊炸毀', async ({ page }) => {
+test('三個模型精度都保留面罩、護甲同識別燈，企定同蹲低瞄準時雙手扣實握把', async ({ page }) => {
+  await launch(page, 'cannon');
+  const result = await page.evaluate(({ handL, handR }) => {
+    const { world: w, player, cam } = (window as unknown as { __sb: Game }).__sb;
+    const soldiers = w.soldiers;
+    const materials = soldiers['lods'].slice(0, 3).map(({ geo }) => {
+      const data = geo.getAttribute('aData'), ids = new Set<number>();
+      for (let i = 0; i < data.count; i++) ids.add(Math.round(data.getW(i) * 255 / 16));
+      return [...ids].sort();
+    });
+    player.spawn(8.5, -136.5, 0);
+    player.collectBreaker();
+    const pose = player.body.pose, wrist = player.pos.clone(), offset = player.pos.clone();
+    let maxGap = 0;
+    for (const crouch of [false, true]) {
+      player.crouched = crouch;
+      for (const pitch of [cam.pitchMin, -0.67, -0.18, 0, 0.36, cam.pitchMax]) {
+        cam.pitch = pitch;
+        for (let i = 0; i < 50; i++) player.update(1 / 60);
+        soldiers.solve(player.body);
+        for (const [bone, grip] of [[handL, pose.gripL!], [handR, pose.gripR!]] as const) {
+          wrist.fromArray(soldiers.rig.P[bone]).add(offset.fromArray(grip.hand).setLength(0.092));
+          maxGap = Math.max(maxGap, wrist.distanceTo(offset.fromArray(grip.p)));
+        }
+      }
+    }
+    return { materials, maxGap };
+  }, B);
+  for (const ids of result.materials) expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(result.maxGap, '掌心同握把相差少過一厘米').toBeLessThan(0.01);
+});
+
+test('要行近先可以攞槍，鬆手取消蓄力，射失唔扣電池', async ({ page }) => {
+  await launch(page, 'cannon');
+  await page.keyboard.press('KeyE');
+  await pass(page, 0.2);
+  expect((await snap(page)).stance).toBe('free');
+  await page.evaluate(() => {
+    const g = (window as unknown as { __sb: Game }).__sb;
+    const pickup = g.world.breaker.pickup;
+    g.player.spawn(pickup.x, pickup.z + 1.7, Math.PI);
+    g.cam.pitch = 0.4;
+  });
+  await page.keyboard.press('KeyE');
+  await until(page, '攞破盾槍', (q) => q.stance === 'breaker', 2);
+  await page.mouse.down();
+  await until(page, '充緊電', (q) => q.cannon.charge > 0.4, 2);
+  await page.mouse.up();
+  await until(page, '取消充電', (q) => q.cannon.charge === 0, 2);
+  expect((await snap(page)).cannon.recoil).toBe(0);
+  await page.mouse.down();
+  await until(page, '背住護盾開火', (q) => q.cannon.recoil > 0, 3);
+  await page.mouse.up();
+  const battery = () => page.evaluate(() => (window as unknown as { __sb: Game }).__sb.world.breaker.cells);
+  await expect(page.locator('.cells i.full')).toHaveCount(2);
+  expect(await battery()).toBe(2);
+  await expect(page.locator('.cells i.full')).toHaveCount(3);
+  expect(await battery()).toBe(3);
+  const q = await snap(page);
+  expect(q.stance).toBe('breaker');
+  expect(q.cannon.shots).toBe(0);
+  expect(q.cannon.target).toBeFalsy();
+  expect((await shield(page)).crack).toBe(0);
+});
+
+test('手提破盾槍：邊行邊充能，三發命中後護盾再埋口，避開反擊', async ({ page }) => {
   await launch(page, 'cannon');
   const bot = new Bot(page);
-  let peak = 0;
+  let peak = 0, recoil = 0, charge = 0, speed = 0;
   const s = await bot.run(
     (q) => q.cannon.shots >= 3 && q.beam.lock,
     60,
-    async () => {
+    async (q) => {
+      if (q.stance === 'breaker' && q.cannon.charge > 0.55) speed = Math.max(speed, q.speed);
+      charge = Math.max(charge, q.cannon.charge);
+      recoil = Math.max(recoil, q.cannon.recoil);
       peak = Math.max(peak, (await shield(page)).crack);
     },
   );
   expect(s.cannon.shots).toBe(3);
+  expect(s.stance, '第三發命中即刻換返步槍').toBe('free');
+  expect(charge).toBeGreaterThan(0.9);
+  expect(recoil).toBeGreaterThan(0.72);
+  expect(speed).toBeGreaterThan(1);
+  expect(speed).toBeLessThan(1.8);
+  const target = s.cannon.target!;
+  const rings = () => page.evaluate(() => (window as unknown as { __sb: Game }).__sb.world.terrain.retaliation.toArray());
+  const projected = await rings();
+  expect(projected.slice(0, 3)).toEqual(target);
+  expect(projected[3]).toBeGreaterThan(0);
+  expect(Math.hypot(target[0] - s.cannon.x, target[2] - s.cannon.z)).toBeGreaterThan(2.35);
   peak = Math.max(peak, (await shield(page)).crack);
   expect(peak, '第三發要打到護盾裂開').toBeGreaterThan(0.9);
   expect((await shield(page)).crack, '護盾自己埋返口').toBeLessThan(0.7);
@@ -147,10 +269,17 @@ test('破盾炮：親手打三發，護盾裂開再埋口，炮位畀反擊炸�
   expect(e.state).toBe('play');
   expect(e.phase).toBe('haul');
   expect(e.cannon.wrecked).toBe(true);
+  expect(e.cannon.target).toEqual(target);
+  expect(Math.hypot(e.pos[0] - target[0], e.pos[2] - target[2])).toBeGreaterThan(RETALIATION.reach);
+  expect((await rings())[3]).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { __sb: Game }).__sb.player.body.pose.gun)).toBe(true);
   expect((await shield(page)).crack).toBeLessThan(0.05);
+  await page.mouse.down();
+  await page.waitForFunction(() => (window as unknown as { __sb: Game }).__sb.player['shotT'] > 0, null, { timeout: 5000 });
+  await page.mouse.up();
 });
 
-test('賴喺炮位唔走會畀主炮炸死', async ({ page }) => {
+test('留喺最後開火位置會畀主炮炸死，重試就重設破盾槍', async ({ page }) => {
   await launch(page, 'cannon');
   const bot = new Bot(page);
   await bot.run((q) => q.beam.lock, 60);
@@ -159,7 +288,10 @@ test('賴喺炮位唔走會畀主炮炸死', async ({ page }) => {
   expect(s.why).toBe('cannon');
   await retry(page);
   await pass(page, 0.2);
-  expect(await snap(page)).toMatchObject({ state: 'play', checkpoint: 'cannon', hp: 100 });
+  expect(await snap(page)).toMatchObject({
+    state: 'play', checkpoint: 'cannon', hp: 100, stance: 'free',
+    cannon: { shots: 0, charge: 0, recoil: 0, wrecked: false }, beam: { lock: false },
+  });
 });
 
 test('護盾同武器係同一個豎直橄欖形輪廓，唔係球形', async ({ page }) => {
@@ -171,14 +303,21 @@ test('護盾同武器係同一個豎直橄欖形輪廓，唔係球形', async ({
         window as unknown as {
           __sb: {
             world: {
-              weapon: { near: { geometry: { attributes: { position: Pos } } } };
+              weapon: { near: { geometry: { attributes: { position: Pos } } }; body: { scale: P; position: P } };
               shield: { constructor: { at(b: number, y: number): P; depth(p: P): number; cast(o: P, d: P): number | null } };
             };
           };
         }
       ).__sb.world,
       S = w.shield.constructor,
-      p = w.weapon.near.geometry.attributes.position,
+      model = w.weapon.near.geometry.attributes.position,
+      { scale: size, position: offset } = w.weapon.body,
+      p = {
+        count: model.count,
+        getX: (i: number) => model.getX(i) * size.x,
+        getY: (i: number) => model.getY(i) * size.y + offset.y,
+        getZ: (i: number) => model.getZ(i) * size.z,
+      },
       axis = S.at(0, 1e4).z;
     // half widths at the same fractions of height, stone against shield
     const wall = (y: number) => S.at(0, y).z - axis;
@@ -219,16 +358,18 @@ test('護盾同武器係同一個豎直橄欖形輪廓，唔係球形', async ({
       };
     return {
       scale,
+      height: hi - lo,
       tall: (b - a) / (2 * wall((a + b) / 2)),
       rows: rows.map(([s, h]) => h / s / scale),
       ground: wall(0),
-      flank: S.depth({ x: 80, y: 78, z: axis }),
+      flank: S.depth({ x: 100, y: 110, z: axis }),
       core: S.depth({ x: 0, y: 100, z: axis }),
       hit: aim(0, 60),
-      wide: aim(90, 60),
+      wide: aim(115, 60),
     };
   });
   for (const k of r.rows) expect(k, '每個高度嘅闊度都係武器嘅同一倍數').toBeCloseTo(1, 1);
+  expect(r.height, '放大後武器高度').toBeGreaterThan(250);
   expect(r.scale).toBeGreaterThan(1.4);
   expect(r.tall, '高度係闊度兩倍半以上').toBeGreaterThan(2.5);
   expect(r.core, '武器成個喺盾入面').toBeGreaterThan(30);
@@ -497,7 +638,7 @@ test('灰霧：灰色，近地最濃，遠處嘅 Okimora 朦朧但係仲睇到�
 test('降落：艙門打開之前，火同雨都入唔到登陸艇，鏡頭唔會穿牆', async ({ page }) => {
   await launch(page);
   await expect(page.getByText('sixty seconds to Enfeil')).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText('Heavy hover weapon on the beachhead: Okimora')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(TEXT.r2[0])).toBeVisible({ timeout: 20_000 });
   /** Draws only fire, sparks, bolts and rain, then counts how much of the closed bay's walls they cover. `bare` takes the shelter away, to prove the measure would notice. */
   const look = (yaw: number, bare = false, step = 5) =>
     page.evaluate(
@@ -656,6 +797,7 @@ test('Okimora：六個細小發射口上下排開，光束離口先散開，同�
               bolts: { live: Bolt[] };
               weapon: {
                 ports: { at: Vec }[];
+                body: { scale: { x: number } };
                 bores: { mesh: { geometry: { boundingSphere: { radius: number } | null; computeBoundingSphere(): void } } }[];
               };
             };
@@ -674,7 +816,7 @@ test('Okimora：六個細小發射口上下排開，光束離口先散開，同�
     for (const b of bores) b.mesh.geometry.computeBoundingSphere();
     const R = {
       at: ports.map((p) => [p.at.x, p.at.y]),
-      bore: Math.max(...bores.map((b) => b.mesh.geometry.boundingSphere!.radius)),
+      bore: w.weapon.body.scale.x * Math.max(...bores.map((b) => b.mesh.geometry.boundingSphere!.radius)),
       off: 0,
       near: ports.map(() => 0),
       wide: ports.map(() => 0),
@@ -767,7 +909,7 @@ test('Okimora：六個細小發射口上下排開，光束離口先散開，同�
   expect(y).toHaveLength(6);
   for (let i = 1; i < y.length; i++) expect(y[i] - y[i - 1], '一個疊一個').toBeGreaterThan(12);
   expect(Math.max(...x) - Math.min(...x)).toBeLessThan((y[5] - y[0]) / 4);
-  expect(r.bore, '發射口半徑，武器本身闊 58 m').toBeLessThan(2.2);
+  expect(r.bore, '發射口半徑要細過武器闊度嘅 4%').toBeLessThan(STONE.a * 2 * 0.04);
   expect(r.off, '每一發都由發射口同一點出嚟').toBeLessThan(0.3);
   r.near.forEach((n, i) => {
     expect(n, `發射口 ${i} 出口位未散開`).toBeLessThan(1.5);
@@ -775,6 +917,75 @@ test('Okimora：六個細小發射口上下排開，光束離口先散開，同�
   });
   expect(r.most, '幾個發射口一齊開火').toBeGreaterThanOrEqual(3);
   expect((await snap(page)).casualties - before.casualties, '地面部隊傷亡').toBeGreaterThan(8);
+});
+
+test('放大後六個炮口同模型對位，碎片由原位散開再落地', async ({ page }) => {
+  await launch(page, 'haul');
+  const r = await page.evaluate(() => {
+    const w = (window as unknown as { __sb: Game }).__sb.world;
+    const stone = w.weapon, body = stone['body'], shards = stone['shards'];
+    const errors = stone.ports.map((p, i) => p.at.distanceTo(stone['bores'][i].mesh.getWorldPosition(p.at.clone())));
+    let hits = 0;
+    stone.onImpact = () => hits++;
+    stone.breakUp();
+    stone.update(0, w.cam.position);
+    const aligned = shards.every((s) => s.mesh.scale.equals(body.scale) &&
+      s.mesh.position.distanceTo(s.home.clone().applyMatrix4(body.matrix)) < 1e-5);
+    for (let i = 0; i < 720; i++) stone.update(1 / 60, w.cam.position);
+    return { errors, aligned, hits, count: shards.length, landed: shards.every((s) => s.landed) };
+  });
+  expect(r.errors).toHaveLength(6);
+  expect(Math.max(...r.errors)).toBeLessThan(1e-5);
+  expect(r.aligned).toBe(true);
+  expect(r.count).toBe(12);
+  expect(r.hits).toBe(r.count);
+  expect(r.landed).toBe(true);
+});
+
+test('激光火點跟住艇身同護甲走，重複命中合併，回收艇位唔會帶火', async ({ page }) => {
+  await launch(page, 'advance');
+  const r = await page.evaluate(() => {
+    const { world: w, director: d, player } = (window as unknown as { __sb: Game }).__sb;
+    w.soldiers.clear(1);
+    w.ships.clear();
+    w.blasts.reset();
+    w.particles.reset();
+    const c = w.ships.spawn()!;
+    c.p.copy(player.pos);
+    c.p.z += 30;
+    c.q.identity();
+    const a = w.weapon.ports[2].at, at = c.p.clone().add(c.p.clone().set(6, 3, -7.95));
+    const ray = at.clone().sub(a).normalize();
+    d['cook'] = 10;
+    for (let i = 0; i < 5; i++) d['land'](at, a, ray, 1, c, false);
+    const fires = w.blasts['fires'], spots = fires.length, scar = fires[0];
+    c.p.y += 3;
+    c.q.setFromAxisAngle(ray.clone().set(0, 1, 0), 0.6);
+    const local = ray.clone().set(6, 3, -8.11);
+    const s = w.soldiers.all[1];
+    w.soldiers.place(s, player.pos.x + 2, player.pos.z, 0);
+    w.soldiers.down(s, 3, 5, 2);
+    d['armourHit'](s, ray);
+    const soldier = fires.find((f) => f.owner === s)!;
+    const before = soldier.p.clone();
+    const initial = [w.particles.sparks.next, w.particles.puffs.next];
+    for (let i = 0; i < 15; i++) {
+      w.soldiers.update(1 / 60, player.pos, d.threat);
+      w.blasts.update(1 / 60);
+    }
+    const follow = scar.p.distanceTo(local.applyQuaternion(c.q).add(c.p));
+    const moved = before.distanceTo(soldier.p);
+    const evolving = w.particles.sparks.next > initial[0] && w.particles.puffs.next > initial[1];
+    for (let i = 0; i < 180; i++) w.blasts.update(1 / 60);
+    const onlyShip = fires.length === 1 && fires[0] === scar;
+    c.active = false;
+    const reused = w.ships.spawn() === c;
+    w.blasts.update(1 / 60);
+    return { spots, follow, moved, evolving, onlyShip, reused, left: fires.length };
+  });
+  expect(r).toMatchObject({ spots: 1, evolving: true, onlyShip: true, reused: true, left: 0 });
+  expect(r.follow).toBeLessThan(1e-5);
+  expect(r.moved).toBeGreaterThan(0.1);
 });
 
 test('拖行：拾起、變慢、放低，太快穿盾會彈開，慢行先過到', async ({ page }) => {
@@ -907,24 +1118,22 @@ test('攞唔到 pointer lock 都轉到視角，滑鼠停喺畫面邊會繼續轉
   expect((await snap(page)).yaw).toBeCloseTo(c.yaw, 2);
 });
 
-test('自動畫質：高密度螢幕會加清，畫面慢就降低解像度', async ({ browser }) => {
-  // the size of a 16-inch MacBook Pro window
-  const page = await browser.newPage({ viewport: { width: 1728, height: 990 }, deviceScaleFactor: 2 });
-  const problems = watch(page);
-  await launch(page, 'advance');
-  const s = await snap(page);
-  const ratio = s.size[0] / 1728 / s.scale;
-  expect(ratio, '比螢幕嘅 CSS 尺寸更清').toBeGreaterThan(1.1);
-  expect(ratio).toBeLessThanOrEqual(1.5);
-  await page.evaluate(() => {
-    const g = (window as unknown as { __sb: { adapt(ms: number): void } }).__sb;
-    for (let i = 0; i < 1000; i++) g.adapt(40);
+test.describe('高密度螢幕', () => {
+  test.use({ viewport: { width: 1728, height: 990 }, deviceScaleFactor: 2 });
+  test('自動畫質：高密度螢幕會加清，畫面慢就降低解像度', async ({ page }) => {
+    await launch(page, 'advance');
+    const s = await snap(page);
+    const ratio = s.size[0] / 1728 / s.scale;
+    expect(ratio, '比螢幕嘅 CSS 尺寸更清').toBeGreaterThan(1.1);
+    expect(ratio).toBeLessThanOrEqual(1.5);
+    await page.evaluate(() => {
+      const g = (window as unknown as { __sb: { adapt(ms: number): void } }).__sb;
+      for (let i = 0; i < 1000; i++) g.adapt(40);
+    });
+    const slow = await snap(page);
+    expect(slow.size[0], '慢機最低去到六成').toBeLessThan(1728 * 0.62);
+    expect(slow.size[0]).toBeGreaterThan(1728 * 0.58);
   });
-  const slow = await snap(page);
-  expect(slow.size[0], '慢機最低去到六成').toBeLessThan(1728 * 0.62);
-  expect(slow.size[0]).toBeGreaterThan(1728 * 0.58);
-  await page.close();
-  expect(problems).toEqual([]);
 });
 
 test('掩體鏡頭：見到士兵同武器，岩石貼住鏡頭就轉另一邊膊頭', async ({ page }) => {
