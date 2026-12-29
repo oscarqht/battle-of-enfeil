@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RadioLine } from '../audio/radio';
 import { LANGS, lang, run, setLang, syllables, t, type Cause, type Key, type Lang } from './i18n';
 import './style.css';
 
@@ -61,9 +62,9 @@ export class Hud {
   private draws: Record<string, () => void> = {};
   settings: Settings = { quality: 'auto', volume: 0.9, sens: 1, bright: 1, radio: true, lang: 'en' };
   onSettings: (s: Settings) => void = () => {};
-  private queue: { who: Key; text: Key; hold?: number }[] = [];
-  /** A line has come up; its length in syllables. */
-  onRadio: (syllables: number) => void = () => {};
+  private queue: { who: Key; text: RadioLine; hold?: number }[] = [];
+  /** Return the transmission length in seconds, or zero if only subtitles are available. */
+  onRadio: (line: RadioLine | null) => number = () => 0;
   constructor(root: HTMLElement) {
     const stat = el('stat');
     stat.append(this.cover, this.hp, this.st);
@@ -115,11 +116,12 @@ export class Hud {
     });
   }
   /** Queue a radio line. One with its own hold reacts to what has just happened, so anything still waiting is stale and makes way. */
-  radio(who: Key, text: Key, hold?: number) {
+  radio(who: Key, text: RadioLine, hold?: number) {
     if (hold) this.queue = [];
     this.queue.push({ who, text, hold });
   }
   clearRadio() {
+    this.onRadio(null);
     this.queue = [];
     this.radioT = 0;
     this.radioEl.classList.remove('on');
@@ -195,19 +197,16 @@ export class Hud {
         this.radioT = 0;
       }
     }
-    if (this.radioT <= 0 && this.queue.length) {
+    if (dt > 0 && this.radioT <= 0 && this.queue.length) {
       const q = this.queue.shift()!,
-        n = syllables(t(q.text));
-      this.radioT = q.hold ?? 1.8 + n * 0.15;
+        duration = this.onRadio(q.text);
+      this.radioT = duration ? Math.max(q.hold ?? 1.9, duration) : q.hold ?? 1.8 + syllables(t(q.text)) * 0.15;
       (this.draws.radio = () => {
         const i = document.createElement('i');
         i.textContent = t(q.who);
         this.radioEl.replaceChildren(i, t(q.text));
       })();
-      if (this.settings.radio) {
-        this.radioEl.classList.add('on');
-        this.onRadio(n);
-      }
+      this.radioEl.classList.toggle('on', this.settings.radio);
     }
   }
 
@@ -258,7 +257,7 @@ export class Hud {
         bright: +g('b').value,
         radio: g('r').checked,
       });
-      if (!this.settings.radio) this.radioEl.classList.remove('on');
+      this.radioEl.classList.toggle('on', this.settings.radio && this.radioT > 0);
       this.onSettings(this.settings);
     };
     this.open(

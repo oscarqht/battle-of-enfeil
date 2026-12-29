@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadSamples, type Samples } from '../audio/samples';
 import { G } from './globals';
 
 const LAYER = 1024;
@@ -22,6 +23,7 @@ export interface Assets {
   ship: Model;
   weapon: Model;
   props: Model;
+  sounds: Samples;
 }
 
 async function pixels(url: string): Promise<Uint8ClampedArray> {
@@ -177,10 +179,10 @@ export async function loadAssets(progress: (f: number) => void): Promise<Assets>
   let done = 0;
   const step = <T>(p: Promise<T>) =>
     p.then((v) => {
-      progress(++done / 6);
+      progress(++done / 7);
       return v;
     });
-  const [, , soldier, ship, weapon, props] = await Promise.all([
+  const [, , soldier, ship, weapon, props, sounds] = await Promise.all([
     step(loadLayers(base)),
     step(
       new Promise<void>((r) =>
@@ -194,6 +196,7 @@ export async function loadAssets(progress: (f: number) => void): Promise<Assets>
     step(loadModel(`${base}models/dropship.glb`)),
     step(loadModel(`${base}models/weapon.glb`)),
     step(loadModel(`${base}models/props.glb`)),
+    step(loadSamples(base)),
   ]);
-  return { soldier, ship, weapon, props };
+  return { soldier, ship, weapon, props, sounds };
 }

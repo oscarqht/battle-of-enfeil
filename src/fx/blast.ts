@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Effect } from '../audio/samples';
 import type { Terrain } from '../world/terrain';
 import type { GroundMap } from '../world/groundmap';
 import type { Lights } from './lights';
@@ -7,7 +8,7 @@ import type { Particles } from './particles';
 export const FIRE = new THREE.Color(1, 0.42, 0.13);
 export const COOL = new THREE.Color(0.55, 0.75, 1);
 export interface Sfx {
-  at(name: string, p: THREE.Vector3, gain?: number, rate?: number): void;
+  at(name: Effect, p: THREE.Vector3, gain?: number, rate?: number): void;
 }
 const r = (a: number, b: number) => a + Math.random() * (b - a);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -19,8 +20,8 @@ export class Shaker {
   rumble = 0;
   readonly offset = V();
   readonly rot = V();
-  add(k: number) {
-    this.trauma = Math.min(1, this.trauma + k);
+  add(k: number, cap = 1) {
+    if (this.trauma < cap) this.trauma = Math.min(cap, this.trauma + k);
   }
   update(dt: number) {
     this.t += dt;
@@ -49,7 +50,8 @@ export class Blasts {
 
   private feel(p: THREE.Vector3, k: number) {
     const d = p.distanceTo(this.cam());
-    this.shake.add(k / (1 + (d / 16) ** 1.6));
+    // Stacked impacts top out at 81% shake after squaring. Direct damage and scripted jolts keep their range.
+    this.shake.add(k / (1 + (d / 16) ** 1.6), 0.9);
     return d;
   }
 

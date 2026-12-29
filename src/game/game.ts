@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { B } from '../actors/rig';
 import type { Soldier } from '../actors/soldiers';
 import { Audio } from '../audio/engine';
+import { footsteps } from '../audio/samples';
 import { Shield } from '../fx/shield';
 import type { Assets } from '../render/assets';
 import { G } from '../render/globals';
@@ -20,7 +21,7 @@ const SHARP = 2.6e6;
 export class Game {
   readonly world: World;
   readonly input: Input;
-  readonly audio = new Audio();
+  readonly audio: Audio;
   readonly cam: CameraRig;
   readonly player: Player;
   readonly director: Director;
@@ -43,6 +44,7 @@ export class Game {
     assets: Assets,
     private hud: Hud,
   ) {
+    this.audio = new Audio(assets.sounds);
     this.world = new World(canvas, assets, this.audio);
     this.input = new Input(canvas);
     this.cam = new CameraRig(this.world);
@@ -79,6 +81,7 @@ export class Game {
     };
     w.ships.onCrash = (c) => this.director.crash(c);
     this.player.onDeath = () => {
+      hud.clearRadio();
       this.state = 'dead';
       this.deadT = 0;
     };
@@ -97,7 +100,7 @@ export class Game {
         () => this.begin(),
       );
     };
-    hud.onRadio = (n) => this.audio.radio(n);
+    hud.onRadio = (line) => this.audio.radio(line);
     hud.onSettings = () => this.applySettings();
     this.input.onUnlock = () => {
       if (this.state === 'play') this.pause();
@@ -238,7 +241,8 @@ export class Game {
     if (d > 17) return;
     const y = Math.max(w.terrain.at(p.x, p.z), 0),
       wet = w.terrain.at(p.x, p.z) < 0;
-    this.audio.at(`step${this.stepI++ & 3}`, new THREE.Vector3(p.x, p.y, p.z), s.id === 0 ? 0.42 : 0.24, wet ? 1.25 : 0.95);
+    const step = footsteps[this.stepI++ % footsteps.length];
+    this.audio.at(step, new THREE.Vector3(p.x, p.y, p.z), s.id === 0 ? 0.42 : 0.24, wet ? 1.25 : 0.95);
     const n = wet ? 3 : v > 3 ? 1 : 0;
     for (let i = 0; i < n; i++)
       w.particles.puff(
