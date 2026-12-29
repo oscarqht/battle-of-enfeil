@@ -48,7 +48,9 @@ Graphics quality defaults to **Auto**, which raises the rendering resolution on 
 
 ## Languages
 
-The game supports English, Cantonese in Traditional Chinese, and Simplified Chinese. English is the default. Use the selector in the upper-right corner of the title or pause screen to switch languages. The interface, mission prompts, radio dialogue, and ending update immediately. The game remembers your choice between sessions.
+The game supports English, Cantonese in Traditional Chinese, and Simplified Chinese. English is the default. Use the selector in the upper-right corner of the title or pause screen to switch languages. The interface, mission prompts, radio subtitles, and ending update immediately. The game remembers your choice between sessions.
+
+The squad leader guides you in English from descent through the shield breaker fight. Command takes over for the final push. You can turn off **Radio subtitles** in the pause menu and still hear the calls.
 
 The translations are stored side by side in [`src/game/i18n.ts`](src/game/i18n.ts).
 
@@ -79,9 +81,9 @@ node tools/compare.mjs /path/to/battle.mov   # Compare three models and energy b
 - `src/world` handles terrain, cover collision, line of sight, and ground marks.
 - `src/actors` contains soldiers, landing craft, Okimora, the shield-breaker cannon, and the Stone Burner.
 - `src/render` and `src/fx` handle rendering, fog, energy bolts, muzzle flashes and smoke, the shield, rain, and particles.
-- `src/audio` synthesizes battlefield sound effects in real time.
+- `src/audio` spatializes the sampled effects and synthesizes the adaptive score.
 - `tools/models` and `tools/textures` contain Python scripts for generating models and textures.
 
 Ground, rock, and rusted metal materials are sourced under CC0. [Poly Haven](https://polyhaven.com)
 
-The models, UI, and sound effects were created for this project.
+The models and UI were created for this project. The effects came from seven original Seedance 2.5 soundtracks generated through Video Flow. The 32 English calls use voices generated with Sound and mixed with the radio effects. All clips load locally as lossless FLAC files. [Radio cue timings](src/audio/radio.ts) map each subtitle to its recording in `radio.flac`.

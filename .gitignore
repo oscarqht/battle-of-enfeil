@@ -5,6 +5,7 @@ test-results/
 playwright-report/
 tools/**/__pycache__/
 tools/.cache/
+!/.alpha-bro/
 .alpha-bro/*
 !.alpha-bro/preview.json
 outputs/

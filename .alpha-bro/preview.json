@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "default": "Stone Burner",
+  "plans": [
+    {
+      "id": "game",
+      "name": "Stone Burner",
+      "services": [
+        { "id": "game", "dev_cmd": "npm run dev -- --port 5273 --strictPort", "port": 5273, "cwd": ".", "depends_on": [] }
+      ]
+    }
+  ]
+}

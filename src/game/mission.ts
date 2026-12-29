@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Craft } from '../actors/ships';
 import type { Soldier } from '../actors/soldiers';
 import type { Audio } from '../audio/engine';
+import type { RadioLine } from '../audio/radio';
 import { COOL, FIRE } from '../fx/blast';
 import { SIDE, SPECIAL } from '../fx/bolts';
 import { Shield } from '../fx/shield';
@@ -132,7 +133,7 @@ export class Mission {
     }
   }
   /** Put a radio line on the air once the phase clock passes t; each line has its own key in the text table. */
-  private say(t: number, who: Key, line: Key) {
+  private say(t: number, who: Key, line: RadioLine) {
     this.once(line, t, () => this.hud.radio(who, line));
   }
   private go(p: Phase) {
@@ -416,11 +417,11 @@ export class Mission {
       G.uFlashDir.value.set(rnd(-1, 1), 0.5, -0.6).normalize();
       this.audio.body('thunder', 0.5, rnd(0.8, 1.2));
     }
-    this.say(0.8, 'command', 'r1');
-    this.say(4.6, 'command', 'r2');
+    this.say(0.8, 'lead', 'r1');
+    this.say(4.6, 'lead', 'r2');
     this.say(10.4, 'lead', 'r3');
     this.say(26.4, 'lead', 'r4');
-    this.say(33.6, 'pilot', 'r5');
+    this.say(33.6, 'lead', 'r5');
     this.say(38.2, 'lead', 'r6');
     // the weapon finds the fleet
     if (t > 30 && t < LAND_T) this.airShots(t, dt);
@@ -604,14 +605,14 @@ export class Mission {
     else this.hud.prompt(null);
     this.say(5.4, 'lead', 'a2');
     this.say(22, 'lead', 'a3');
-    this.say(44, 'command', 'a4');
+    this.say(44, 'lead', 'a4');
     const c = this.craft.c;
     if (c && !this.craftDoomed && this.dir.state === 'charge' && this.dir.sweeps === 0 && p.distanceTo(c.p) > 15) this.craftDoomed = true;
     if (this.craftDoomed && c && !c.burnt && this.dir.state === 'sweep' && this.dir.sweeps === 0) {
       this.dir.strafe(c, dt);
       if (this.dir.t > 1.3) this.dir.wreck(c);
     }
-    if (this.craftDoomed && c?.burnt) this.say(0, 'pilot', 'a5');
+    if (this.craftDoomed && c?.burnt) this.say(0, 'lead', 'a5');
     this.reinforce(dt, 2.3);
     const gz = ridgeLine(4) + 3.4,
       goal = V(4, w.terrain.at(4, gz) + 1.2, gz);
@@ -703,7 +704,7 @@ export class Mission {
       // the warheads land on the shoulders of the shield, in view of the trench
       marks = [Shield.at(-0.55, 206), Shield.at(0.6, 190), Shield.at(0.05, 216)];
     if (t < 5 || t > 19) this.reinforce(dt, 3.6);
-    this.say(0.4, 'command', 's1');
+    this.say(0.4, 'lead', 's1');
     if (t > 2.4 && t < 9 && !this.player.crouched) this.hud.prompt('C', 'p_down');
     else this.hud.prompt(null);
     if (t < 9.6) this.hud.warning('w_strike', clamp(t / 9.6));
@@ -754,9 +755,9 @@ export class Mission {
       this.audio.mix.muffle = 0.8;
     });
     if (t > 11.3) this.audio.mix.muffle = Math.max(this.phase === 'strike' ? 0 : 0, 0.8 - (t - 11.3) * 0.14);
-    this.say(13.2, 'command', 's2');
+    this.say(13.2, 'lead', 's2');
     this.say(18.2, 'lead', 's3');
-    this.say(21, 'command', 's4');
+    this.say(21, 'lead', 's4');
     this.once('hud2', 18, () => this.hud.objective('o_watch', 'o_watch2'));
     if (t > 20.5) w.weapon.charge = Math.max(w.weapon.charge, ss(20.5, 23, t));
     this.once('rage', 22.6, () => {
@@ -1011,7 +1012,7 @@ export class Mission {
   private hint(k: string) {
     if (this.lastHint === k) return;
     this.lastHint = k;
-    if (k === 'drop') this.hud.radio('you', 'h5', 1.6);
+    if (k === 'drop') this.hud.radio('command', 'h5', 1.6);
   }
   /** Pick up, drop and tow the sled; paints the furrow it leaves. */
   private handle(dt: number) {
