@@ -4,6 +4,8 @@ A single-player, third-person 3D browser game with one mission that takes about 
 
 **Flash and sound warning** — The orbital strike fills the screen with bright yellow light and has a strong bass impact.
 
+**60-second cinematic trailer** · [1080p MP4 (191 MB)](docs/videos/battle-of-enfeil-trailer.mp4) · [720p MP4 (23 MB)](docs/videos/battle-of-enfeil-trailer-720p.mp4)
+
 ![Six soldiers charge across the beach as Okimora's barrage throws two others into the air](docs/screenshots/beach-charge.webp)
 
 | Beach landing | Incoming warhead |
@@ -41,6 +43,8 @@ npm start
 ```
 
 `npm start` builds the game and opens it in your browser. For development, run `npm run dev` and open http://localhost:5273.
+
+Only the trailers use [Git LFS](https://git-lfs.com/). If your clone contains small pointer files in `docs/videos`, install Git LFS, then run `git lfs install --local` and `git lfs pull` from the repository root.
 
 ## Controls
 
