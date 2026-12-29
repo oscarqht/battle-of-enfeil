@@ -1,0 +1,25 @@
+{
+  "name": "stone-burner-landing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "單人 3D 登陸戰瀏覽器遊戲：由太空降落 Enfeil，拖住 Stone Burner 穿過護盾，喺巨型懸浮武器 Okimora 底部引爆。",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "npm run build && vite preview --open",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && playwright test"
+  },
+  "dependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}
