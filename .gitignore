@@ -9,3 +9,6 @@ tools/.cache/
 .alpha-bro/*
 !.alpha-bro/preview.json
 outputs/
+.worktrees
+.alpha-bro
+.raft
