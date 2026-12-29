@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { readdirSync } from 'node:fs';
 import { radioCues } from '../src/audio/radio';
 import type { Game } from '../src/game/game';
 import { TEXT } from '../src/game/i18n';
-import { launch, pass, watch } from './harness';
+import { test, launch, pass, watch } from './harness';
 
 test('the mission decodes every effect and the recording follows the volume control', async ({ page }) => {
   const issues = watch(page);
@@ -47,6 +47,48 @@ test('the mission decodes every effect and the recording follows the volume cont
     if (volume === '0') await expect.poll(peak).toBeLessThan(0.0001);
     else await expect.poll(peak).toBeGreaterThan(0.001);
   }
+  expect(issues).toEqual([]);
+});
+
+test('one orbital transient reaches the limiter with deep bass, then the mix clears', async ({ page }) => {
+  const issues = watch(page);
+  await launch(page, 'strike');
+  const levels = await page.evaluate(async () => {
+    const { audio, mission, player } = (window as unknown as { __sb: Game }).__sb;
+    const ctx = audio.ctx!, source = ctx.createMediaStreamSource(audio.stream!);
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 8192;
+    meter.smoothingTimeConstant = 0;
+    source.connect(meter);
+    const time = new Float32Array(meter.fftSize), bins = new Float32Array(meter.frequencyBinCount);
+    const hz = ctx.sampleRate / meter.fftSize;
+    const filter = audio['filter'].frequency;
+    let peak = 0, bass = -Infinity, low = 19000;
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    audio.setVolume(1);
+    player.crouched = true;
+    mission.t = 8.8;
+    while (mission.t < 14.2) {
+      await frame();
+      if (mission.t < 9.7) continue;
+      meter.getFloatTimeDomainData(time);
+      for (const sample of time) peak = Math.max(peak, Math.abs(sample));
+      if (mission.t < 11) {
+        meter.getFloatFrequencyData(bins);
+        for (let i = Math.ceil(25 / hz); i <= Math.floor(60 / hz); i++) bass = Math.max(bass, bins[i]);
+      }
+      low = Math.min(low, filter.value);
+    }
+    source.disconnect();
+    return { peak, bass, low, recovered: filter.value, muffle: audio.mix.muffle };
+  });
+  console.log('Orbital mix', levels);
+  expect(levels.peak).toBeGreaterThan(0.1);
+  expect(levels.peak).toBeLessThan(1);
+  expect(levels.bass).toBeGreaterThan(-35);
+  expect(levels.low).toBeLessThan(500);
+  expect(levels.recovered).toBeGreaterThan(17500);
+  expect(levels.muffle).toBe(0);
   expect(issues).toEqual([]);
 });
 

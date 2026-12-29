@@ -304,7 +304,7 @@ export class Game {
     const g = this.state === 'pause' ? 0 : dt * slow;
     if (run) {
       const s = this.player.stance;
-      if (this.state === 'play' && s !== 'cannon' && s !== 'cabin' && s !== 'arm' && !this.cam.cine) {
+      if (this.state === 'play' && s !== 'cabin' && s !== 'arm' && !this.cam.cine) {
         const m = i.look();
         this.player.steered = Math.abs(m.x) + Math.abs(m.y) > 3;
         this.cam.turn(m.x * 0.0021, m.y * 0.0019);
@@ -378,7 +378,7 @@ export class Game {
     const p = this.mission.phase,
       pl = this.player;
     if (this.state !== 'play') return;
-    const field = (p === 'advance' || p === 'strike' || p === 'haul') && pl.stance !== 'cannon';
+    const field = p === 'advance' || p === 'strike' || p === 'haul';
     this.hud.vitals(pl.hp, pl.stamina, field ? (pl.sheltered ? 'safe' : 'open') : 'none');
     if (p === 'advance' || p === 'haul' || (p === 'strike' && this.mission.t > 22)) {
       const d = this.director;
@@ -413,12 +413,15 @@ export class Game {
       speed: pl.speed,
       beam: { active: d.active, state: d.state, cool: d.cool, eta: d.eta, lock: !!d.lock, hit: [d.hit.x, d.hit.y, d.hit.z] },
       cannon: {
-        yaw: w.cannon.yaw,
-        pitch: w.cannon.pitch,
+        yaw: this.cam.yaw,
+        pitch: this.cam.pitch,
         shots: m.shots,
-        wrecked: w.cannon.wrecked,
-        x: w.cannon.group.position.x,
-        z: w.cannon.group.position.z,
+        charge: w.breaker.charge,
+        recoil: w.breaker.recoil,
+        wrecked: m.retaliated,
+        target: m.retaliation?.toArray(),
+        x: w.breaker.pickup.x,
+        z: w.breaker.pickup.z,
       },
       sled: { x: w.sled.p.x, z: w.sled.p.z, yaw: w.sled.yaw },
       spots: w.field.spots.filter((s) => Math.abs(s.x) < 14).map((s) => [s.x, s.z, s.low ? 1 : 0]),

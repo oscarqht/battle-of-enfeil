@@ -108,6 +108,9 @@ export class Hud {
   show(on: boolean) {
     this.hud.classList.toggle('on', on);
   }
+  flash(f: number) {
+    this.hud.style.visibility = f > 0.4 ? 'hidden' : '';
+  }
   /** n fills the {n} in the second line. */
   objective(title: Key | null, sub: Key | null = null, n: number | string = '') {
     this.set('obj', `${title}|${sub}|${n}`, () => {
@@ -141,7 +144,7 @@ export class Hud {
     });
     this.set('cv', cover, () => {
       this.cover.className = `cover ${cover}`;
-      this.cover.style.visibility = cover === 'none' ? 'hidden' : 'visible';
+      this.cover.style.visibility = cover === 'none' ? 'hidden' : '';
       this.cover.children[1].textContent = t(cover === 'safe' ? 'safe' : 'open');
     });
   }

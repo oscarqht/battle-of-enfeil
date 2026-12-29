@@ -6,7 +6,7 @@ import sys
 import numpy as np
 from sdf import *
 
-PLATE, SUIT, RUBBER, GLASS, METAL, LAMP, GUN = 1, 2, 3, 4, 5, 6, 7
+PLATE, SUIT, RUBBER, GLASS, METAL, LAMP, GUN, RIB = range(1, 9)
 BONES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'clavR', 'armR', 'foreR', 'handR', 'clavL', 'armL', 'foreL', 'handL',
          'thighR', 'shinR', 'footR', 'toeR', 'thighL', 'shinL', 'footL', 'toeL', 'gun']
 PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19, -1]
@@ -34,96 +34,112 @@ def below(y): return plane((0, 1, 0), y)
 def tube(pts, r): return union([capsule(a, b, r) for a, b in zip(pts, pts[1:])], r * 0.4)
 
 
-def bez(a, b, c, n=9):
-    a, b, c = map(np.array, (a, b, c)); return [tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c) for t in np.linspace(0, 1, n)]
+def flutes(s, pitch, tilt=0, depth=.0035):
+    """Corrugations moulded into the flexible panels, wrapping round both sides."""
+    def wave(p):
+        return (-depth * np.cos((2 * np.pi / pitch) * (p[..., 1] + tilt * np.abs(p[..., 0])))).astype(F)
+    return s.displace(wave)
 
 
-# ------------------------------------------------------------------ helmet
 def helmet():
-    cy = 1.755
-    skull = ellipsoid(.126, .148, .150).move(0, cy + .006, .002).meet(box(.120, .3, .3, .02).move(0, cy, 0), .035)
-    jaw = ellipsoid(.100, .092, .118).move(0, cy - .082, -.026).meet(box(.090, .072, .125, .02).move(0, cy - .085, -.02), .02)
-    base = skull.blend(jaw, .045)
-    band = prism([(-.140, .046), (.140, .046), (.140, -.012), (.078, -.030), (.030, -.016), (-.030, -.016), (-.078, -.030), (-.140, -.012)], .115, .004, 'z').move(0, cy, -.135)
-    side = plane((0, 0, 1), -.022)
-    visor_zone = band & side
-    shellp = base.carve(visor_zone & base.grow(-.013).shell(.0129), .006) - (visor_zone & (base & Sdf(lambda p, b=base: -(b(p) + .013))))
-    cap = base.grow(.011).meet(prism([(-.2, .040), (-.150, .056), (-.060, .050), (.030, .012), (.090, -.045), (.2, -.075), (.2, .3), (-.2, .3)], .2, .004, 'x').move(0, cy, 0), .008)
-    cap = cap.groove(plane((1, 0, 0), .040).mirror(), .0016, .006)
-    crest = base.grow(.021).meet(box(.024, .2, .2, .006).move(0, cy, 0), .010).meet(prism([(-.170, .075), (-.05, .062), (.10, .0), (.17, -.01), (.17, .3), (-.17, .3)], .1, 0, 'x').move(0, cy, 0), .008)
-    filt = (cyl(.030, .030, .006, 'z') | cyl(.0335, .008, .003, 'z').move(0, 0, -.012) | cyl(.024, .036, .004, 'z')).groove(cyl(.019, 1, 0, 'z'), .0015, .004).groove(plane((0, 1, 0)).repeat(1, .009, -2, 2), .0013, .005)
-    filt = filt.rx(24).ry(-34).move(.071, cy - .100, -.118).mirror()
-    mouth = box(.034, .032, .030, .009).rx(-14).move(0, cy - .098, -.132).groove(plane((0, 1, 0), cy - .1).repeat(1, .013, -2, 2), .0016, .007)
-    puck = (cyl(.040, .016, .006, 'x') | cyl(.026, .021, .004, 'x')).groove(cyl(.032, 1, 0, 'x'), .0013, .004).move(.124, cy - .008, .014).mirror()
-    ant = capsule((.142, cy + .0, .03), (.150, cy + .165, .085), .0045, .0028) | cyl(.009, .018, .003).move(.142, cy + .004, .03)
-    lens = (cyl(.014, .016, .003, 'z') | cyl(.009, .012, .002, 'z').move(.021, -.013, 0) | box(.032, .024, .012, .005).move(.008, -.004, .008)).ry(-26).move(.094, cy + .064, -.112)
-    glass = base.grow(-.0085) & band.grow(-.0015) & side
-    lamp = cyl(.0085, .006, .002, 'z').ry(26).move(-.096, cy + .062, -.122)
-    seal = lathe([(.060, 1.585), (.094, 1.580), (.100, 1.600), (.092, 1.628), (.098, 1.645), (.088, 1.668), (.060, 1.668)]).move(0, 0, .008)
-    parts = [(PLATE, shellp | cap | crest | puck), (METAL, filt | mouth | lens | ant), (GLASS, glass), (LAMP, lamp)]
-    return [('head', parts, (-.20, 1.62, -.20), (.20, 1.95, .19), .0042, 5200), ('neck', [(RUBBER, seal)], (-.12, 1.565, -.11), (.12, 1.685, .13), .005, 500)]
+    # A single smoked wraparound lens recessed between the peaked brow and the louvred breathing mask.
+    y = 1.758
+    dome = ellipsoid(.122, .151, .148).move(0, .003, .004)
+    liner = dome.blend(ellipsoid(.103, .100, .125).move(0, -.071, -.019), .036)
+    brow = prism([(-.19, .037), (-.120, .044), (-.052, .044), (.008, .008), (.075, -.045),
+                  (.17, -.078), (.18, .20), (-.19, .20)], .18, .008)
+    cap = dome.grow(.009).meet(brow, .007)
+    cap = cap.groove(plane((1, 0, .20), .054).mirror(), .0026, .008)
+    lip = (ellipsoid(.129, .094, .164).move(0, .003, -.007) & brow & below(.059))
+    band = prism([(-.017, .064), (.142, .064), (.142, .004), (.073, -.050), (.023, -.030), (-.017, -.012)],
+                 .105, .006, 'z').move(0, 0, -.13).mirror()
+    # Keep optical glass a separate surface. Decimating across the material boundary
+    # otherwise leaves dark triangles along the brow, especially at squad distances.
+    lens = ellipsoid(.131, .118, .164).move(0, .001, -.003).meet(band & below(.041), .003)
+    gasket = lens.grow(.0035) & ellipsoid(.129, .12, .165).move(0, .001, -.001)
+    jaw = prism([(-.171, -.058), (-.157, -.010), (-.055, -.043), (.042, .004),
+                 (.076, -.073), (-.050, -.154), (-.131, -.144)], .11, .013)
+    jaw = jaw.meet(plane((1, 0, -.56), .124).mirror(), .009).meet(plane((1, -.4, 0), .122).mirror(), .008)
+    grille = box(.025, .0045, .026, .003).repeat(1, .016, -1, 1).rz(29).ry(-29).move(.056, -.085, -.145).mirror()
+    keel = prism([(-.174, -.057), (-.158, -.012), (-.133, -.036), (-.124, -.145), (-.149, -.132)], .012, .006)
+    ear = (cyl(.046, .012, .005, 'x') | cyl(.033, .016, .003, 'x')).move(.121, -.004, .012).mirror()
+    nape = flutes(ellipsoid(.112, .086, .131).move(0, -.061, .009), .016, -.18)
+    rail = box(.044, .016, .009, .006).rx(-15).move(0, -.028, .148)
+    light = box(.029, .0035, .005, .002).move(0, -.028, .157)
+    parts = [(PLATE, cap | lip | ear), (RUBBER, liner | rail | gasket),
+             (RIB, nape & plane((0, 0, -1), -.049))]
+    # Keep the cheek edges independent from the rubber lining when simplifying the mesh.
+    mask = [(PLATE, jaw - grille), (METAL, keel)]
+    seal = flutes(cyl(.089, .055, .010), .014).move(0, 1.626, .008)
+    return [('head', [(m, s.move(0, y, 0)) for m, s in parts], (-.16, 1.575, -.20), (.16, 1.94, .19), .0036, 3940),
+            ('head', [(m, s.move(0, y, 0)) for m, s in mask], (-.125, 1.58, -.20), (.125, 1.79, .09), .0028, 1820),
+            ('head', [(GLASS, lens.move(0, y, 0))], (-.15, 1.69, -.19), (.15, 1.82, 0), .0035, 860),
+            # Small ID lights must survive decimation. Merge them back into the same skinned draw.
+            ('head', [(LAMP, light.move(0, y, 0))], (-.04, 1.72, .14), (.04, 1.74, .17), .0015, 94),
+            ('neck', [(RUBBER, seal)], (-.12, 1.55, -.11), (.12, 1.70, .13), .0045, 650)]
 
 
-# ------------------------------------------------------------------ torso
 def torso():
-    env = ellipsoid(.232, .36, .200).move(0, 1.39, .0)
-    front = prism([(.025, 1.552), (-.070, 1.556), (-.135, 1.500), (-.176, 1.395), (-.160, 1.290), (-.115, 1.236), (.025, 1.228)], .215, .014, 'x').meet(env, .03)
-    keel = prism([(-.120, 1.530), (-.158, 1.480), (-.197, 1.385), (-.180, 1.270), (-.120, 1.250)], .032, .010, 'x')
-    pec = box(.10, .085, .06, .02).rz(-9).ry(16).move(.108, 1.425, -.128).mirror()
-    front = front.blend(pec, .03).blend(keel, .02)
-    front = front.groove(plane((1, 0, 0), .058).rz(-8).mirror(), .0022, .009).groove(plane((0, 1, -.25), 1.325), .0022, .009)
-    armhole = capsule((.235, 1.40, .02), (.235, 1.60, .02), .066).mirror()
-    front = front.carve(armhole, .012)
-    back = prism([(.015, 1.560), (.095, 1.548), (.140, 1.450), (.138, 1.310), (.100, 1.236), (.015, 1.228)], .200, .014, 'x').meet(env.move(0, 0, .015), .03).carve(armhole, .012)
-    gorget = lathe([(.108, 1.530), (.150, 1.522), (.168, 1.575), (.160, 1.612), (.146, 1.612), (.128, 1.560)]).move(0, 0, .010).displace(lambda p: (np.maximum(-p[..., 2] - .02, 0) * .22).astype(F))
-    strap = box(.026, .012, .115, .006).move(.128, 1.552, .02).mirror()
-    comm = (box(.047, .034, .020, .006) | box(.016, .010, .006, .002).move(-.022, .012, -.020) | cyl(.008, .008, .002, 'z').move(.014, .012, -.020) | cyl(.008, .008, .002, 'z').move(.034, .012, -.020)).rx(9).ry(14).move(-.100, 1.452, -.186)
-    hose = tube(bez((-.076, 1.640, -.140), (-.150, 1.560, -.255), (-.112, 1.485, -.200)), .0115)
-    hose = hose.displace(lambda p: (np.sin(p[..., 1] * 520) * .0012).astype(F))
-    ammo = union([box(.021, .044, .017, .005).move(x, 1.262, -.158 + abs(x) * .28) for x in (-.095, -.048, .0, .048, .095)])
-    lampc = box(.012, .004, .004, .001).ry(14).move(-.086, 1.437, -.207)
-    pack = box(.150, .205, .068, .018).move(0, 1.405, .205)
-    pack = pack.carve(box(.085, .080, .02, .006).move(0, 1.455, .274), .006) | box(.074, .068, .012, .004).move(0, 1.455, .262).groove(plane((0, 1, 0), 1.455).repeat(1, .021, -3, 3), .003, .010)
-    pack = pack.groove(plane((0, 1, 0), 1.335), .002, .008).groove(plane((1, 0, 0), .102).mirror(), .002, .008)
-    tank = capsule((.150, 1.275, .226), (.150, 1.525, .226), .049).mirror()
-    clamp = union([(cyl(.054, .010, .003) | box(.020, .010, .030, .003).move(-.03, 0, -.03)).move(.150, y, .226).mirror() for y in (1.315, 1.475)])
-    valve = (cyl(.016, .020, .004) | cyl(.026, .006, .002).move(0, .018, 0)).move(.150, 1.585, .226).mirror()
-    handle = tube([(-.052, 1.600, .205), (-.045, 1.642, .205), (.045, 1.642, .205), (.052, 1.600, .205)], .0095)
-    hook = torus(.030, .0075, 'z').move(0, 1.292, .286) | box(.020, .012, .014, .004).move(0, 1.324, .280)
-    lampb = (box(.020, .0065, .005, .002).move(.054, 1.572, .274)).mirror()
-    chest = [(PLATE, front | back | gorget | pack), (METAL, tank | clamp | valve | handle | hook), (RUBBER, strap | hose | ammo | comm), (LAMP, lampc | lampb)]
-
-    def ring(y, h, x, z, t, tilt=0):
-        e = Sdf(lambda p: ((np.hypot(p[..., 0] / x, p[..., 2] / z) - 1) * min(x, z)).astype(F))
-        return (e.shell(t).meet(plane((0, 1, 0), h), .006).meet(plane((0, -1, 0), h), .006)).rx(tilt).move(0, y, .004)
-    abd = union([ring(1.205 - i * .050, .030, .176 - i * .003, .134 - i * .004, .008, 5) for i in range(3)]) & plane((0, 0, 1), .070)
-    belt = ring(1.030, .026, .182, .142, .011)
-    buckle = box(.036, .024, .012, .005).move(0, 1.030, -.150).groove(box(.022, .013, 1), .0015, .005)
-    pouch = union([(box(.034, .042, .024, .008) | box(.036, .012, .027, .005).move(0, .030, 0)).ry(a).move(x, 1.005, z) for x, z, a in
-                   ((.096, -.142, -28), (-.096, -.142, 28), (.186, -.040, -78), (-.186, -.040, 78), (.180, .060, -112), (-.180, .060, 112), (.068, .156, 0), (-.068, .156, 0))])
-    groin = prism([(-.066, 1.000), (.066, 1.000), (.050, .930), (.020, .885), (-.020, .885), (-.050, .930)], .010, .005, 'z').rx(-10).move(0, .16, .035).move(0, -.16, -.160)
-    pel = [(PLATE, groin | belt), (RUBBER, pouch), (METAL, buckle)]
-    return [('chest', chest, (-.27, 1.215, -.27), (.27, 1.67, .32), .0055, 7800), ('spine', [(PLATE, abd)], (-.20, 1.05, -.16), (.20, 1.26, .10), .0055, 900),
-            ('pelvis', pel, (-.24, .87, -.20), (.24, 1.075, .20), .0055, 2200)]
+    # Front and rear share a close-fitting cuirass. The ribs show through the two arched openings.
+    shell = ellipsoid(.217, .273, .164).move(0, 1.38, .003)
+    sides = plane((1, -.18, 0), .190).move(0, 1.36, 0).mirror()
+    cut = capsule((.232, 1.38, .015), (.225, 1.61, .015), .068).mirror()
+    vest = shell.meet(sides, .024).carve(cut, .014) & above(1.227) & below(1.552)
+    ribs = flutes(vest, .020, .24, .006)
+    port = ellipsoid(.075, .112, .26).rz(24).move(.112, 1.367, 0).mirror() & above(1.325)
+    yoke = vest.grow(.013).carve(port, .008)
+    yoke = yoke.groove(plane((1, 0, 0), .029).mirror(), .0028, .008)
+    yoke = yoke.groove(plane((.30, 1, 0), 1.531).mirror(), .0028, .009)
+    yoke = yoke.groove(plane((-.22, 1, 0), 1.428).mirror() & plane((1, 0, 0), .026).mirror(), .003, .009)
+    edge = prism([(0, 1.191), (.060, 1.211), (.173, 1.245), (.21, 1.331),
+                  (.145, 1.366), (.054, 1.322), (0, 1.317)], .2, .008, 'z').mirror()
+    wrap = shell.grow(.020).meet(edge, .008)
+    vents = box(.036, .004, .25, .003).repeat(1, .016, -1, 1).rz(29).move(.116, 1.287, 0).mirror()
+    wrap = wrap - vents
+    guard = prism([(-.050, 1.326), (.050, 1.326), (.039, 1.206), (0, 1.185), (-.039, 1.206)], .18, .012, 'z')
+    guard = shell.grow(.031).meet(guard, .012).groove(plane((0, 1, 0)).repeat(1, .026, -1, 1).move(0, 1.26, 0), .003, .007)
+    collar = lathe([(.088, 1.530), (.127, 1.517), (.151, 1.564), (.133, 1.603), (.117, 1.603), (.099, 1.561)]).move(0, 0, .010)
+    collar = collar.displace(lambda p: (np.maximum(-p[..., 2] - .02, 0) * .32).astype(F))
+    # Flush, overlapping vertebrae and a recessed identification strip between the shoulder blades.
+    spine = box(.022, .012, .014, .005).repeat(1, .032, -2, 2).move(0, 1.404, .175) & shell.grow(.024)
+    bezel = box(.046, .023, .015, .007).rx(15).move(0, 1.492, .161)
+    lamps = box(.013, .005, .005, .002).rx(15).move(.018, 1.491, .176).mirror()
+    chest = [(PLATE, yoke | wrap | guard | collar), (RIB, ribs), (METAL, spine), (RUBBER, bezel)]
+    waist = ellipsoid(.165, .201, .132).move(0, 1.153, .006)
+    panel = prism([(-.004, 1.064), (.085, 1.098), (.119, 1.205), (.05, 1.193),
+                   (-.004, 1.18)], .19, .006, 'z').mirror()
+    gut = waist.meet(panel, .009).groove(plane((0, 1, 0), 1.13), .003, .010)
+    waist_rib = flutes(waist.grow(-.010) & above(1.045) & below(1.24), .019, -.29)
+    belt = (cyl(.182, .023, .008) & box(.20, .1, .135, .02)).move(0, 1.016, 0)
+    buckle = box(.037, .019, .014, .005).move(0, 1.018, -.141)
+    lateral = box(.024, .037, .058, .012).ry(-18).move(.174, .994, -.024).mirror()
+    fauld = prism([(-.07, 1.00), (.07, 1.00), (.058, .929), (0, .884), (-.058, .929)],
+                  .024, .009, 'z').move(0, 0, -.106)
+    return [('chest', chest, (-.24, 1.16, -.22), (.24, 1.63, .22), .0045, 9000),
+            ('chest', [(LAMP, lamps)], (-.04, 1.478, .165), (.04, 1.508, .19), .0015, 136),
+            ('spine', [(PLATE, gut), (RIB, waist_rib)], (-.20, 1.02, -.16), (.20, 1.26, .16), .005, 1500),
+            ('pelvis', [(PLATE, fauld | lateral), (RUBBER, belt), (METAL, buckle)], (-.22, .87, -.18), (.22, 1.06, .16), .0055, 1300)]
 
 
 # ------------------------------------------------------------------ limbs (right side; mirrored for the left)
 def limbs():
-    lay = []
-    for i, (y, rx, ry, rz, lo, hi) in enumerate(((.012, .112, .104, .124, -.045, .13), (-.052, .104, .086, .114, -.105, -.012), (-.100, .094, .074, .102, -.150, -.062))):
-        s = ellipsoid(rx, ry, rz).move(.004, y, 0).shell(.006).meet(above(lo), .006).meet(below(hi), .006).meet(plane((-1, -.25, 0), .030), .006)
-        lay.append(s)
-    paul = lay[0].groove(plane((0, 0, 1), .045).mirror(2), .002, .006) | lay[1] | lay[2]
-    rim = torus(.104, .006, 'y').scale(1).move(.004, -.034, 0) & plane((-1, 0, 0), -.02)
-    upper = cyl(.064, .058, .008).move(0, -.205, 0).shell(.006).meet(plane((-1, 0, 0), .020), .006)
-    arm_up = [(PLATE, arm(paul | upper)), (METAL, arm(rim))]
+    cap = ellipsoid(.092, .115, .099).move(.008, -.013, 0)
+    paul = cap.meet(plane((-.42, -1, 0), .042), .009).meet(plane((-1, 0, 0), .033), .009)
+    paul = paul.meet(plane((1, .22, .13), .087), .008)
+    paul = paul.groove(plane((0, 0, 1), .057).mirror(2), .0024, .008)
+    paul = paul.groove(plane((-.42, -1, 0), .021), .003, .008)
+    fluted = flutes(capsule((.013, -.07, 0), (.008, -.226, 0), .068, .052), .018, .16)
+    upper = box(.015, .059, .041, .014).move(.061, -.196, 0)
+    upper = upper.groove(plane((0, 1, .46), -.205), .003, .009)
+    arm_up = [(PLATE, arm(paul | upper)), (RIB, arm(fluted & below(-.05)))]
     cop = ellipsoid(.052, .062, .056).move(.006, -.300, .022).meet(plane((0, 0, -1), .004), .008).groove(torus(.036, .002, 'z').move(.006, -.3, .06), .0015, .004)
     gaunt = cyl(.048, .100, .010, r2=.062).move(0, -.448, 0).blend(box(.020, .085, .046, .010).move(.036, -.445, 0), .012)
     gaunt = gaunt.groove(plane((0, 1, 0), -.385), .0018, .007).groove(plane((0, 1, 0), -.515), .0018, .007) - cyl(.040, .3)
     wrist = (box(.012, .046, .030, .005).move(.066, -.452, -.002)).groove(box(1, .034, .019).move(0, -.452, -.002), .0014, .004)
     cuff = cyl(.047, .012, .005).move(0, -.556, 0)
     lampw = box(.003, .004, .012, .001).move(.0785, -.425, -.002)
-    fore = [(PLATE, arm(cop | gaunt)), (RUBBER, arm(wrist | cuff)), (LAMP, arm(lampw))]
+    fore = [(PLATE, arm(cop | gaunt)), (RUBBER, arm(wrist | cuff))]
+    led = on_arm(.425) + np.array([ca * .0785, sa * .0785, -.002])
     palm = box(.023, .044, .041, .014).move(.002, -.620, -.002)
     fingers = []
     for i in range(4):
@@ -134,11 +150,13 @@ def limbs():
     hand = [(RUBBER, arm(union([palm, thumb] + fingers, .008))), (PLATE, arm(knuck))]
     # leg
     th = capsule((0, -.05, 0), (.006, -.40, -.004), .094, .073)
-    cuis = th.grow(.012).shell(.007).meet(above(-.350), .008).meet(prism([(-.2, -.075), (-.02, -.055), (.075, -.120), (.075, -.6), (-.2, -.6)], .3, 0, 'x'), .008).meet(plane((-1, 0, .9), .040), .008)
-    cuis = cuis.groove(plane((1, 0, -.25), .030), .002, .007).groove(plane((0, 1, .2), -.270), .002, .007)
-    holster = (box(.018, .074, .044, .008).move(.122, -.215, .004)).groove(plane((0, 1, 0), -.185), .002, .006) | box(.006, .012, .056, .003).move(.110, -.170, 0)
-    tasset = box(.012, .078, .078, .010).rz(7).move(.112, -.052, -.004).groove(plane((0, 1, 0), -.075), .002, .006)
-    thigh = [(PLATE, leg(cuis | tasset)), (RUBBER, leg(holster))]
+    arch = plane((.58, -1, 0), .144)
+    flex = flutes(th.grow(.009), .019, -.58, .0045) & arch & below(.012)
+    cuis = th.grow(.012).meet(above(-.365), .010).meet(plane((-.58, 1, 0), -.149), .009).meet(plane((-1, 0, .72), .028), .010)
+    cuis = cuis.groove(plane((1, 0, -.22), .041), .003, .012).groove(plane((0, 1, .2), -.290), .003, .011)
+    tasset = ellipsoid(.023, .085, .074).move(.092, -.170, .001)
+    tasset = tasset.groove(plane((0, 1, .23), -.167).repeat(1, .019, -1, 1), .003, .008)
+    thigh = [(PLATE, leg(cuis | tasset)), (RIB, leg(flex))]
     knee = ellipsoid(.060, .078, .052).move(.008, -.438, -.046).meet(plane((0, 0, 1), -.030), .010)
     knee = knee.blend(prism([(-.112, -.420), (-.102, -.372), (-.050, -.372), (-.050, -.505), (-.098, -.500)], .017, .006, 'x').move(.008, 0, 0), .016)
     greave = cyl(.050, .152, .012, r2=.066).move(.010, -.655, .002).blend(prism([(-.045, -.505), (-.086, -.540), (-.070, -.790), (-.040, -.800), (.0, -.8), (.0, -.505)], .020, .008, 'x').move(.010, 0, 0), .028)
@@ -152,15 +170,17 @@ def limbs():
     toecap = boot.grow(.006).meet(plane((0, 0, 1), -.128), .006).meet(above(-.945), .004)
     ank = cyl(.062, .016, .006).move(.012, -.812, .006)
     foot = [(RUBBER, leg(boot | sole)), (PLATE, leg(toecap | (box(.030, .034, .010, .005).rx(-62).move(.014, -.866, -.092)))), (METAL, leg(ank))]
-    bx = lambda f, a, b: (f(np.array(a)), f(np.array(b)))
 
     def arm_box(y0, y1, r):
         c = np.array([on_arm(-y0), on_arm(-y1)]); return c.min(0) - r, c.max(0) + r
 
     def leg_box(y0, y1, r):
         return HIP + [-r, y1, -r], HIP + [r, y0, r]
-    out = [('armR', arm_up, *arm_box(0.02, -.24, .14), .005, 2300), ('foreR', fore, *arm_box(-.26, -.56, .10), .0048, 1700), ('handR', hand, *arm_box(-.57, -.70, .085), .0042, 1500),
-           ('thighR', thigh, *leg_box(.06, -.40, .155), .0055, 1500), ('shinR', shin, *leg_box(-.355, -.815, .13), .0052, 1900),
+    out = [('armR', arm_up, *arm_box(0.02, -.24, .14), .005, 2300),
+           ('foreR', fore, *arm_box(-.26, -.56, .10), .0048, 1700),
+           ('foreR', [(LAMP, arm(lampw))], led - .018, led + .018, .0012, 70),
+           ('handR', hand, *arm_box(-.57, -.70, .085), .0042, 1500),
+           ('thighR', thigh, *leg_box(.06, -.40, .155), .0048, 2300), ('shinR', shin, *leg_box(-.355, -.815, .13), .0052, 1900),
            ('footR', foot, HIP + [-.07, -.985, -.245], HIP + [.10, -.78, .115], .0048, 1700)]
     return out
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { B } from '../actors/rig';
 import { G, type Uniforms } from './globals';
 import { LAYERS, LIB, SHADOW } from './glsl';
 
@@ -25,6 +26,7 @@ export interface MatDef {
 
 export interface SurfaceOptions {
   skinned?: boolean;
+  handheld?: boolean;
   lite?: boolean;
   big?: boolean;
   uniforms?: Uniforms;
@@ -52,12 +54,13 @@ mat4 xform() {
 
 const VERT = /* glsl */ `
 ${VERT_COMMON}
-varying vec3 vP, vO, vON; varying mat3 vR; varying vec4 vD; flat varying float vM; varying float vTag;
+varying vec3 vP, vO, vON; varying mat3 vR; varying vec4 vD; flat varying float vM, vTag;
 void main() {
   mat4 m = xform(); vec4 w = m * vec4(position, 1.); vP = w.xyz; vO = position; vON = normal;
   vR = mat3(normalize(m[0].xyz), normalize(m[1].xyz), normalize(m[2].xyz)); vD = aData; vM = floor(aData.w * 255. / 16. + .5);
 #ifdef SKINNED
-  vTag = aRow.y;
+  // The rifle shares the suit's rubber and glass IDs but keeps its own finish.
+  vTag = skinIndex.x == float(${B.gun}) ? 0. : aRow.y;
 #else
   vTag = 0.;
 #endif
@@ -68,10 +71,18 @@ const FRAG = /* glsl */ `
 ${LIB}
 ${SHADOW}
 ${LAYERS}
-uniform vec4 uMA[9], uMB[9], uMC[9], uMD[9]; uniform float uBurn, uHeat, uFade; uniform vec3 uTagCol;
-varying vec3 vP, vO, vON; varying mat3 vR; varying vec4 vD; flat varying float vM; varying float vTag;
+uniform vec4 uMA[MAT_COUNT], uMB[MAT_COUNT], uMC[MAT_COUNT], uMD[MAT_COUNT]; uniform float uBurn, uHeat, uFade;
+#ifdef HANDHELD
+uniform float uCells;
+#endif
+varying vec3 vP, vO, vON; varying mat3 vR; varying vec4 vD; flat varying float vM, vTag;
 void main() {
-  int m = int(vM + .5); vec4 A = uMA[m], B = uMB[m], C = uMC[m], D = uMD[m];
+  int m = int(vM + .5), slot = m;
+#ifdef SKINNED
+  // The player uses the second palette in both the main view and water reflections.
+  if (vTag > .5) slot += MAT_COUNT / 2;
+#endif
+  vec4 A = uMA[slot], B = uMB[slot], C = uMC[slot], D = uMD[slot];
   vec3 V = normalize(uCam - vP); vec3 on = normalize(vON);
 #ifdef LITE
   if (vP.y < -.04) discard;
@@ -102,8 +113,43 @@ void main() {
   vec3 q = vO * 21.; vec3 dr = texture(uNoise, vec3(q.x, q.y + uTime * .22, q.z) * .11).rgb - .5; vec3 fn = normalize(G0 + dn * .22 + vR * dr * .16);
   col *= 1. - film * .28; rough = mix(rough, rough * .62, film);
   float ao = vD.x * mix(1., tao, .7);
-  if (vTag > .5 && m == 6) emi = uTagCol;
+#ifdef HANDHELD
+  // Three slanted windows on either cheek show the same remaining cells as the HUD.
+  // Mask in local space to keep the glowing edges crisp across the decimated metal.
+  if (m == 6) emi = vec3(0.);
+  if (abs(vO.x) > .086 && abs(vO.z + .021) < .041) {
+    vec2 led = mat2(.914, .407, -.407, .914) * (vO.yz - vec2(.119, -.021));
+    float index = clamp(floor(led.y / .020 + .5), -1., 1.);
+    float sd = max(abs(led.y - index * .020) - .005, abs(led.x) - .015);
+    float mask = 1. - smoothstep(-.0015, .0015, sd);
+    col *= 1. - .85 * mask;
+    emi = vec3(.12, 1.4, 2.1) * mask * step(index + 1.5, uCells) * (1. + uHeat * .14);
+  }
+  if (m == 7) {
+    float wave = fract(-vO.z * 1.6 - uTime * 2.5);
+    emi *= 1. + pow(wave, 6.) * sat(uHeat * .2) * 2.5;
+  }
+#endif
   Surf s = Surf(col, rough, metal, N, ao, emi, film, fn, D.w); vec3 c = shade(s, vP, V, shadowAt(vP, G0, gl_FragCoord.xy));
+#if defined(SKINNED) || defined(HANDHELD)
+  // Broad skylight on the suit and gun keeps relief legible against the backlit fog.
+  // The sealed passenger bay still gets its light from the cabin practicals.
+  float open = uRoof.x > .5 && bayDist(vP) < .06 ? uRoof.z : 1.;
+  float key = sat(dot(N, vec3(.54, .75, .22)) * .67 + .46);
+  float rim = pow(1. - sat(dot(G0, V)), 3.) * sat(.48 + G0.y * .6 - G0.x * .46);
+  vec3 bounce = col * (.50 + 1.04 * key) * (1. - .33 * metal);
+  vec3 edge = vec3(.50, .65, .86) * (rim * .32 + wear * key * .15);
+  c += (bounce + edge) * ao * open * (1. - uOrbit);
+#ifdef SKINNED
+  if (m == 4 && vO.y > 1.6) {
+    // A narrow horizon in the curved visor, with the same occlusion as the plates.
+    vec3 reflected = reflect(-V, G0);
+    float horizon = exp(-sq((reflected.y - .08) * 5.));
+    vec3 tint = vTag > .5 ? vec3(.105, .14, .18) : vec3(.43, .235, .089);
+    c += tint * (.08 + horizon * .75) * (.56 + .44 * reflected.x) * ao * open;
+  }
+#endif
+#endif
 #ifdef BIG
   // the weapon's own stone, lit by the flashes at its ports
   for (int i = 0; i < NB; i++) { if (uPort[i].w <= 0.) continue; vec3 l = uPort[i].xyz - vP; float d2 = dot(l, l); c += col * vec3(1., .42, .12) * uPort[i].w * (.15 + .85 * sat(dot(N, l) / sqrt(d2))) * ao / (d2 + 6.); }
@@ -116,7 +162,7 @@ const DEPTH_VERT = /* glsl */ `${VERT_COMMON}
 void main() { gl_Position = projectionMatrix * viewMatrix * xform() * vec4(position, 1.); }`;
 
 export function matUniforms(defs: (MatDef | null)[]): Uniforms {
-  const pad = Array.from({ length: 9 }, (_, i) => defs[i] ?? defs.find((d) => d)!);
+  const pad = Array.from({ length: Math.max(9, defs.length) }, (_, i) => defs[i] ?? defs.find((d) => d)!);
   const v = (f: (d: MatDef) => [number, number, number, number]) => ({ value: pad.map((d) => new THREE.Vector4(...f(d))) });
   return {
     uMA: v((d) => [...d.color, d.keep]),
@@ -133,11 +179,11 @@ export function surface(defs: (MatDef | null)[], o: SurfaceOptions = {}) {
     uBurn: { value: 0 },
     uHeat: { value: 0 },
     uFade: { value: 1 },
-    uTagCol: { value: new THREE.Color(0.2, 2.4, 3.4) },
     ...o.uniforms,
   };
-  const defines: Record<string, string> = {};
+  const defines: Record<string, string> = { MAT_COUNT: String(uniforms.uMA.value.length) };
   if (o.skinned) defines.SKINNED = '';
+  if (o.handheld) defines.HANDHELD = '';
   if (o.lite) defines.LITE = '';
   if (o.big) defines.BIG = '';
   return new THREE.ShaderMaterial({ uniforms, defines, vertexShader: VERT, fragmentShader: FRAG, side: o.side ?? THREE.FrontSide });

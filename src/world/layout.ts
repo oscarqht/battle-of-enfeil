@@ -2,10 +2,14 @@
 export const WEAPON_Z = -345;
 /** Height of the weapon's main port; every line of sight is judged from here. */
 export const EYE_Y = 40;
-/** Outline of the weapon as modelled in tools/models/weapon.py: height of its middle, half width, half height, and how softly the ends come to a point. */
-export const STONE = { y: 100, a: 28.5, c: 82, taper: 0.575 };
-/** The shield is that same outline scaled up around the stone, its lower end sunk into the ground. */
-export const SHELL = { y: 90, a: STONE.a * 1.8, c: STONE.c * 1.8, taper: STONE.taper };
+/** Grow the stone about the main gun's height so the trench and existing cover still work. */
+export const STONE_SCALE = 1.6;
+export const STONE_OFFSET = EYE_Y * (1 - STONE_SCALE);
+export const STONE = { y: 100 * STONE_SCALE + STONE_OFFSET, a: 28.5 * STONE_SCALE, c: 82 * STONE_SCALE, taper: 0.575 };
+/** Preserve the ground crossing while stretching the field around the larger hull. */
+const foot = 51.3 * (1 - (90 / 147.6) ** 2) ** STONE.taper;
+const a = STONE.a * 1.5, c = STONE.c * 1.5;
+export const SHELL = { y: c * Math.sqrt(1 - (foot / a) ** (1 / STONE.taper)), a, c, taper: STONE.taper };
 /** Half width of the shield at a height. */
 export const shellRadius = (y: number) => SHELL.a * Math.max(0, 1 - ((y - SHELL.y) / SHELL.c) ** 2) ** SHELL.taper;
 /** Ground radius of the shield. */
@@ -17,7 +21,9 @@ export const BAY = { x: 0, y: 2.45, z: -1.75, hx: 1.97, hy: 1.46, hz: 5.9 };
 export const RIDGE_Z = -121;
 /** The farthest inland a craft comes down, clear of the shield. */
 export const INLAND = SHIELD_Z + 45;
-export const CANNON = { x: 10, z: -140, yaw: 0.05 };
+export const BREAKER = { x: 10, z: -140, yaw: 0.05, scale: 0.78 };
+/** Both the projected targeting rings and the counterstrike use these distances, in metres. */
+export const RETALIATION = { lethal: 5.2, reach: 11 };
 export const SLED_START = { x: -2.5, z: -147 };
 
 export type CoverKind =
@@ -55,6 +61,7 @@ export const PATH_COVER: Placement[] = [
   { kind: 'barricade', x: 3.6, z: -88, yaw: 0.05, scale: 1.3 },
   { kind: 'rockE', x: 1.5, z: -104, yaw: 0.2 },
   { kind: 'wreckNose', x: -11.5, z: -150, yaw: 0.6, burn: 0.7 },
+  { kind: 'crate', ...BREAKER },
   { kind: 'crate', x: 14.4, z: -136.4, yaw: 0.5 },
   { kind: 'rockA', x: 3.8, z: -165, yaw: -0.2, scale: 1.3 },
   { kind: 'wreckChunk', x: -4.2, z: -183, yaw: 0.9, scale: 1.25, burn: 0.8 },

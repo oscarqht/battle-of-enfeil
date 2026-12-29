@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import type { Craft } from '../actors/ships';
+import { hullContact, type Craft } from '../actors/ships';
+import type { Soldier } from '../actors/soldiers';
 import type { Audio } from '../audio/engine';
 import { MAIN, SIDE, SPECIAL, type Group } from '../fx/bolts';
 import { INLAND, SHIELD_Z } from '../world/layout';
 import type { Cause } from './i18n';
 import type { World } from './world';
 
-const UP = new THREE.Vector3(0, 1, 0),
-  /** Middle of a hull above its keel. */
-  DECK = new THREE.Vector3(0, 2.4, 0),
+/** Middle of a hull above its keel. */
+const DECK = new THREE.Vector3(0, 2.4, 0),
   V = new THREE.Vector3();
 export type BeamState = 'idle' | 'charge' | 'sweep';
 export interface Victim {
@@ -233,8 +233,15 @@ export class Director {
     d.divideScalar(L);
     // a port sits a little off the sight line; a bolt that would thread past cover onto a sheltered player is not fired
     const v = this.victim;
-    if (v && v.exposure <= 0.01 && group !== SPECIAL && miss(a, d, L, v.pos.x, v.pos.y + v.height * 0.55, v.pos.z) < 1.3) return;
+    const locked = !!this.lock && group === MAIN;
+    if (v && !locked && v.exposure <= 0.01 && group !== SPECIAL && miss(a, d, L, v.pos.x, v.pos.y + v.height * 0.55, v.pos.z) < 1.3) return;
     const r = this.trace(a, d, k.deep ? L + 60 : 1500, k.speed);
+    // A grazing ray can leave the height field. Locked bolts still detonate at the marked range.
+    if (locked && r.open) {
+      r.t = L;
+      r.open = false;
+    }
+    const generation = r.craft?.generation;
     weapon.fired(port, d, Math.min(1, (k.radius * (k.gain ?? 1)) / GUN.radius));
     bolts.fire(port, a, d, r.t, {
       speed: k.speed,
@@ -242,7 +249,10 @@ export class Director {
       radius: k.radius,
       gain: k.gain,
       delay,
-      land: r.open ? undefined : (h) => this.land(h, a, d, group, r.craft, r.solid),
+      land: r.open ? undefined : (h) => {
+        if (r.craft && (!r.craft.active || r.craft.generation !== generation)) return;
+        this.land(h, a, d, group, r.craft, r.solid);
+      },
     });
   }
 
@@ -257,9 +267,22 @@ export class Director {
       ++craft.hits > (craft.mode === 'ground' ? 15 : craft.armour)
     )
       this.wreck(craft);
-    blasts.bolt(h, d, craft || solid ? 'solid' : 'ground', group === MAIN ? 1 : 0.8);
+    if (craft) {
+      const { local, normal } = hullContact(craft, h);
+      const generation = craft.generation;
+      const contact = local.clone().applyQuaternion(craft.q).add(craft.p);
+      blasts.ignite(contact, d, normal, true, craft, (p) => {
+        if (!craft.active || craft.hide || craft.generation !== generation) return false;
+        p.copy(local).applyQuaternion(craft.q).add(craft.p);
+        return true;
+      });
+    } else blasts.bolt(h, d, solid ? 'solid' : 'ground', group === MAIN ? 1 : 0.8);
     if (group === SPECIAL) return;
-    if (this.lock) this.struck = true;
+    if (this.lock && group === MAIN) {
+      this.struck = true;
+      // The locked salvo has a single damage event centred on the last firing position.
+      return;
+    }
     this.ignite(h, group);
     const L = h.distanceTo(a);
     for (const s of soldiers.all) {
@@ -272,7 +295,7 @@ export class Director {
       const l = o.length() || 1,
         q = 3 + Math.random() * 5;
       soldiers.down(s, (o.x / l) * q + d.x * 5, 3 + Math.random() * 4, (o.z / l) * q + d.z * 5);
-      blasts.hit(new THREE.Vector3(p.x, y, p.z), UP, 0.7);
+      this.armourHit(s, d);
     }
     const v = this.victim;
     if (!v || group !== MAIN || v.exposure <= 0.01 || this.hurtTick > 0) return;
@@ -280,10 +303,25 @@ export class Director {
     const y = v.pos.y + v.height * 0.55,
       e = h.distanceTo(V.set(v.pos.x, y, v.pos.z)),
       m = miss(a, d, L, v.pos.x, y, v.pos.z);
-    if (m < 0.95 || e < 1.2) v.hurt(v.exposure > 0.4 ? 64 : 26, 'direct', h);
-    else if (e < 3.6) v.hurt((1 - e / 3.6) * 24 * (0.4 + v.exposure * 0.6), 'burn', h);
+    if (m < 0.95 || e < 1.2) {
+      v.hurt(v.exposure > 0.4 ? 64 : 26, 'direct', h);
+      this.armourHit(soldiers.player, d);
+    } else if (e < 3.6) v.hurt((1 - e / 3.6) * 24 * (0.4 + v.exposure * 0.6), 'burn', h);
     else return;
     this.hurtTick = 0.07;
+  }
+  private armourHit(s: Soldier, d: THREE.Vector3) {
+    const rag = s.rag, pose = s.pose;
+    const normal = d.clone().negate();
+    const plate = (p: THREE.Vector3) => {
+      if (!s.active || s.rag !== rag) return false;
+      if (rag) rag.chest(p);
+      else p.set(pose.x, pose.y + 1.24 - pose.crouch * 0.4, pose.z);
+      p.addScaledVector(normal, 0.17);
+      return true;
+    };
+    const at = new THREE.Vector3();
+    if (plate(at)) this.w.blasts.ignite(at, d, normal, false, s, plate);
   }
   /** Now and then a hit sets off stores left on the field, well clear of the player. */
   private ignite(h: THREE.Vector3, group: Group) {
@@ -344,12 +382,12 @@ export class Director {
     this.cook -= dt;
     this.victim = v;
     if (this.lock) {
-      // the three lowest ports converge on the cannon
+      // the three lowest ports converge on the last firing position
       this.hit.copy(this.lock);
       const c = Math.min(1, this.t / this.chargeTime);
       if (this.state === 'charge') {
         weapon.charge = c;
-        // stray shots walk in on the emplacement without touching it
+        // ranging shots walk in towards the mark
         const a = this.t * 2.1,
           r = 13 - c * 7.5;
         this.volley(SPECIAL, 0, V.set(this.lock.x + Math.cos(a) * r, 0, this.lock.z - Math.abs(Math.sin(a)) * r), RANGING, dt, 4 + c * 9);

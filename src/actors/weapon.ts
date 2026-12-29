@@ -3,7 +3,7 @@ import { PortGlow, type Port } from '../fx/ports';
 import type { Assets } from '../render/assets';
 import { WEAPON } from '../render/materials';
 import { surface } from '../render/surface';
-import { EYE_Y, WEAPON_Z } from '../world/layout';
+import { EYE_Y, STONE_OFFSET, STONE_SCALE, WEAPON_Z } from '../world/layout';
 
 interface Shard {
   mesh: THREE.Mesh;
@@ -47,6 +47,7 @@ export class Weapon {
       o.layers.set(layer);
       return o;
     };
+    this.body.scale.setScalar(STONE_SCALE);
     this.near = mk(g.stone0, this.mat);
     this.far = mk(g.stone1, this.mat);
     this.body.add(this.near, this.far, mk(g.stone2, this.lite, 1));
@@ -74,11 +75,12 @@ export class Weapon {
     this.glow = new PortGlow(fx, scene, this.ports);
     this.shards = (x.shards as [number, number, number, number][]).map(([a, b, c, r], i) => {
       const mesh = mk(g[`shard${i}`], this.mat);
+      mesh.scale.setScalar(STONE_SCALE);
       this.group.add(mesh);
       return {
         mesh,
         home: new THREE.Vector3(a, b, c),
-        r,
+        r: r * STONE_SCALE,
         p: new THREE.Vector3(),
         v: new THREE.Vector3(),
         w: new THREE.Vector3(),
@@ -119,11 +121,12 @@ export class Weapon {
     this.alive = false;
     this.collapse = 0;
     this.body.visible = false;
+    this.body.updateMatrix();
     for (const s of this.shards) {
       s.mesh.visible = true;
       s.landed = false;
       s.mesh.quaternion.copy(this.body.quaternion);
-      s.p.copy(s.home).applyQuaternion(this.body.quaternion).add(this.body.position);
+      s.p.copy(s.home).applyMatrix4(this.body.matrix);
       const x = s.p.x,
         z = s.p.z - WEAPON_Z,
         l = Math.hypot(x, z) || 1,
@@ -139,9 +142,10 @@ export class Weapon {
     this.mat.uniforms.uHeat.value = this.lite.uniforms.uHeat.value = this.alive ? 0 : Math.max(-0.97, 7 - this.collapse * 1.5);
     if (this.alive) {
       this.sag = Math.sin(this.t * 0.33) * 0.6;
-      this.body.position.set(0, this.sag, WEAPON_Z);
+      this.body.position.set(0, STONE_OFFSET + this.sag, WEAPON_Z);
       this.body.rotation.set(Math.sin(this.t * 0.21) * 0.006, Math.sin(this.t * 0.06) * 0.07, Math.sin(this.t * 0.17 + 1) * 0.006); // sways, but keeps its ports towards the landing
-      const near = Math.hypot(cam.x, cam.z - WEAPON_Z) < 200;
+      this.body.updateMatrix();
+      const near = Math.hypot(cam.x, cam.z - WEAPON_Z) < 200 * STONE_SCALE;
       this.near.visible = near;
       this.far.visible = !near;
     } else {
@@ -164,7 +168,7 @@ export class Weapon {
     }
     this.ports.forEach((p, i) => {
       const b = this.bores[i];
-      p.at.copy(b.home).applyQuaternion(this.body.quaternion).add(this.body.position);
+      p.at.copy(b.home).applyMatrix4(this.body.matrix);
       p.out.copy(b.out).applyQuaternion(this.body.quaternion);
       // the main gun gathers light before it fires; every port cools within a few tenths of a second
       p.heat = Math.max(i ? 0 : this.charge ** 2 * 0.8, p.heat - dt * 5);
@@ -174,6 +178,7 @@ export class Weapon {
       p.age += dt;
     });
     this.glow.update(this.alive && this.group.visible, this.t);
-    this.eye.set(0, EYE_Y + this.sag, WEAPON_Z);
+    // Cover uses the centreline at the main port's height. Projectiles use the moving bore itself.
+    this.eye.set(0, this.ports[0].at.y, WEAPON_Z);
   }
 }

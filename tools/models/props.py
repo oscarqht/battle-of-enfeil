@@ -1,4 +1,4 @@
-"""Battlefield props: shield-breaker cannon, Stone Burner sled, deployable barricade, cargo pod and shore rocks."""
+"""Battlefield props: handheld Shield Breaker, Stone Burner sled, deployable barricade, cargo pod and shore rocks."""
 import sys
 import numpy as np
 from sdf import *
@@ -10,44 +10,51 @@ def bx(x0, x1, y0, y1, z0, z1, r=0.0):
     return box(abs(x1 - x0) / 2, abs(y1 - y0) / 2, abs(z1 - z0) / 2, r).move((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
 
 
-def cannon_gun():
-    """Origin at the trunnion, muzzle -Z, operator handles at +Z."""
-    rail = prism([(-3.75, .10), (-3.60, .165), (-.45, .20), (-.30, .10), (-.30, .055), (-3.75, .055)], .085, .012, 'x')
-    rails = rail | rail.rz(180)
-    rails = rails.groove(plane((0, 0, 1)).repeat(2, .42, -9, -1), .008, .02)
-    coils = union([(cyl(.235 - i * .012, .10, .02, 'z') - box(.095, .5, 1) | torus(.225 - i * .012, .032, 'z')).move(0, 0, -.72 - i * .52) for i in range(5)])
-    spine = union([capsule((x, y, -.4), (x * .8, y * .8, -3.0), .022) for x, y in ((.205, .10), (-.205, .10), (.205, -.10), (-.205, -.10))])
-    muzzle = (box(.15, .235, .16, .03) - box(.05, .5, .5) - box(.5, .045, .045).repeat(2, .11, -1, 1)).move(0, 0, -3.78)
-    breech = prism([(-.34, -.20), (-.34, .22), (.30, .29), (.62, .20), (.70, .02), (.62, -.20), (.10, -.30)], .19, .03, 'x')
-    breech = breech.groove(plane((0, 0, 1), .02), .008, .03).groove(plane((0, 0, 1), .36), .008, .03).groove(plane((0, 1, .2), .09), .007, .02)
-    vents = union([box(.012, .02, .11, .004).move(.192, .06 + i * .05, .20) for i in range(3)]).mirror()
-    cells = union([(cyl(.074, .20, .02, 'z') | cyl(.050, .225, .01, 'z')).move(-.305, .16 - i * .165, .16) for i in range(3)])
-    cage = union([box(.05, .012, .16, .004).move(-.24, .16 - i * .165 + .0, .16) for i in range(3)]) | box(.018, .27, .03, .005).move(-.215, 0, .30) | box(.018, .27, .03, .005).move(-.215, 0, .02)
-    lamps = union([box(.012, .012, .10, .004).move(-.383, .16 - i * .165, .16) for i in range(3)]) | box(.05, .012, .008, .002).move(0, .30, .36)
-    yoke = union([capsule((x * .55, -.06, .60), (x, -.02, .98), .024) for x in (-.27, .27)]) | capsule((-.27, -.02, .98), (.27, -.02, .98), .020)
-    grips = union([capsule((x, .02, 1.0), (x, -.17, 1.05), .021) for x in (-.27, .27)])
-    sight = box(.05, .045, .10, .012).move(.0, .40, .30) | box(.012, .07, .05, .003).move(0, .33, .30)
-    sglass = box(.036, .032, .104, .006).move(0, .40, .30)
-    shield = prism([(.27, -.62), (.98, -.52), (1.12, -.12), (1.06, .48), (.62, .86), (.25, .86)], .028, .01, 'z').groove(plane((0, 1, 0), .16), .007, .02).groove(plane((1, 0, 0), .62), .006, .018) - box(.09, .035, .5, .01).move(.52, .52, 0)
-    shield = shield | union([box(.025, .55, .03, .006).move(x, .10, .035) for x in (.42, .88)])
-    shield = shield.ry(-16).move(0, 0, -.30).mirror()
-    heat = box(.055, .040, 1.72).move(0, 0, -2.1)
-    return [(PLATE, rails | breech | shield), (METAL, coils | spine | muzzle | yoke | cells), (INNER, cage | vents | sight), (RUBBER, grips), (LAMP, lamps), (GLASS, sglass), (HOT, heat)]
-
-
-def cannon_base():
-    legs = []
-    for a in (0, 122, 238):
-        l = prism([(-1.75, .06), (-1.62, .18), (-.34, .74), (-.22, .74), (-.22, .50), (-1.60, .04)], .075, .015, 'x') | cyl(.23, .035, .012).move(0, .035, -1.68) | capsule((0, .08, -1.0), (0, .62, -.16), .028) | capsule((0, -.25, -1.68), (0, .10, -1.68), .03)
-        legs.append(l.ry(a))
-    ped = lathe([(0, .30), (.30, .32), (.34, .42), (.24, .56), (.20, .90), (.27, .98), (.27, 1.06), (0, 1.06)])
-    gear = cyl(.33, .035, .008).move(0, .78, 0) - (box(.02, .1, .05).move(0, .78, -.335)).radial(28)
-    yoke = union([prism([(-.20, 1.02), (.20, 1.02), (.12, 1.52), (.06, 1.58), (-.06, 1.58), (-.12, 1.52)], .035, .012, 'x').move(x, 0, 0) for x in (-.245, .245)]) | box(.28, .04, .20, .01).move(0, 1.05, 0)
-    pin = cyl(.07, .32, .015, 'x').move(0, 1.45, 0)
-    cable = union([capsule(a, b, .03) for a, b in (((.2, .5, .2), (.5, .10, .6)), ((.5, .10, .6), (1.1, .04, .9)), ((1.1, .04, .9), (1.6, .05, 1.0)))])
-    pack = box(.42, .30, .30, .03).move(1.85, .29, 1.05).groove(plane((0, 1, 0), .38), .008, .02).groove(plane((1, 0, 0), 1.85), .008, .02) | capsule((1.6, .62, 1.05), (2.1, .62, 1.05), .02)
-    lamp = box(.10, .012, .006, .002).move(1.85, .47, .748)
-    return [(PLATE, union(legs) | yoke | pack), (METAL, ped | gear | pin), (RUBBER, cable), (LAMP, lamp)]
+def breaker():
+    """Short bullpup induction gun. Origin in the trigger fist, bore 125 mm above it, firing down -Z."""
+    # The sloped forward cheeks stop short of the barrel. A slit through each cheek exposes the rails.
+    shell = prism([(-.865, .088), (-.865, .152), (-.706, .218), (-.279, .224), (-.182, .202),
+                   (.067, .202), (.078, .078), (-.145, .054), (-.237, .005), (-.620, .005)], .085, .012)
+    shell = shell.meet(plane((1, .60, 0), .155).mirror(), .005).meet(plane((1, -.7, 0), .047).mirror(), .006)
+    slot = prism([(-.88, .118), (-.88, .142), (-.383, .142), (-.35, .119)], .14, .004)
+    shell = shell - slot
+    shell = shell.groove(plane((0, .4, 1)).move(0, .12, -.312), .003, .011)
+    shell = shell.groove(plane((0, -.5, 1)).move(0, .12, -.66), .003, .011)
+    barrel = (cyl(.064, .314, .005, 'z') - cyl(.045, .34, .005, 'z')).move(0, .125, -.531)
+    rim = (oct_cyl(.076, .030, .006) - cyl(.047, .09, .003, 'z')).move(0, .125, -.845)
+    fins = prism([(-.914, .184), (-.914, .204), (-.410, .261), (-.410, .24), (-.651, .209), (-.745, .167)], .077, .006)
+    fins = fins | prism([(-.904, .048), (-.904, .069), (-.673, .069), (-.601, .035), (-.513, .015), (-.513, -.008)], .076, .006)
+    # Contrasting armoured saddle and butt pad with a cutout sweeping under the thumb.
+    stock = prism([(.072, .205), (.174, .205), (.253, .134), (.253, -.026),
+                   (.211, -.069), (.104, -.069), (.078, .039), (-.046, .065), (-.046, .167)], .068, .012)
+    pad = prism([(.226, -.055), (.249, -.042), (.269, -.022), (.268, .123), (.226, .165)], .073, .009)
+    pad = pad.groove(plane((0, 1, 0)).repeat(1, .020, 0, 6), .003, .008)
+    saddle = prism([(-.163, .213), (.123, .213), (.148, .165), (.130, -.061), (.086, -.061), (.056, .054),
+                    (.030, .079), (-.082, .079), (-.082, .139)], .091, .008)
+    saddle = saddle.groove(plane((0, 1, 0), .158), .0025, .009)
+    grip = prism([(-.035, .077), (.011, .08), (.052, -.079), (.011, -.079)], .021, .008)
+    grip = grip.groove(plane((0, 1, 0)).repeat(1, .014, -4, 2), .002, .005)
+    guard = prism([(-.149, .060), (-.098, .048), (-.081, -.045), (.032, -.056),
+                   (.126, -.043), (.11, -.086), (-.033, -.084), (-.126, -.054)], .033, .008)
+    trigger = capsule((0, .044, -.058), (0, .007, -.043), .006)
+    fore = (capsule((0, .024, -.217), (0, -.067, -.195), .027) |
+            box(.039, .014, .045, .010).move(0, -.068, -.201))
+    brace = prism([(-.376, .04), (-.262, .037), (-.236, -.050), (-.207, -.059),
+                   (-.208, -.080), (-.286, -.069)], .061, .007)
+    # Shrouded optical sight, rubber eyecup, and inset lenses.
+    bridge = box(.038, .028, .078, .005).move(0, .235, -.073) - box(.05, .012, .045, .004).move(0, .235, -.073)
+    scope = (oct_cyl(.054, .109, .005) | cyl(.040, .136, .006, 'z')).move(0, .287, -.073)
+    glass = cyl(.032, .138, .004, 'z').move(0, .287, -.073)
+    trim = torus(.042, .005, 'z').move(0, .287, .042) | torus(.044, .005, 'z').move(0, .287, -.192)
+    bolts = union([cyl(.009, .006, .002, 'x').move(x, y, z) for x, y, z in
+                   ((.085, .103, -.671), (.085, .104, -.367), (.091, .181, -.098), (.091, .028, .106))]).mirror()
+    vents = box(.12, .022, .006, .003).repeat(2, .028, -3, 3).rx(-24).move(0, .067, -.484)
+    coil = box(.061, .044, .147, .008).move(0, .081, -.476)
+    cells = box(.093, .017, .006, .003).repeat(2, .020, -1, 1).rx(-24).move(0, .119, -.021)
+    core = box(.074, .007, .233, .003).move(0, .130, -.613) | cyl(.043, .01, .002, 'z').move(0, .125, -.82)
+    return [(PLATE, (shell - vents) | stock | fins | brace), (METAL, rim | bolts | trim | trigger),
+            (INNER, barrel | scope | bridge | guard), (RUBBER, grip | fore | pad), (GLASS, glass),
+            (LAMP, cells), (HOT, coil | core), (8, saddle)]
 
 
 def sled():
@@ -119,8 +126,7 @@ def main(out):
             meshes[f'{name}{l}'] = finish(f, v, t, n, res, ao_radius=ao, wear_h=wear, mats=mats)
         if vol: vols[name] = bake_volume(f, np.array(lo) - vol, np.array(hi) + vol, vol)
         print(name, [len(meshes[f'{name}{l}']['tri']) for l in range(len(lods))], flush=True)
-    add('cannonGun', cannon_gun(), (-1.35, -.75, -4.05), (1.35, .95, 1.15), .0125, (34000, 5000), .3, .02)
-    add('cannonBase', cannon_base(), (-1.9, -.30, -2.0), (2.4, 1.75, 2.0), .0135, (16000, 3000), .35, .02, vol=.15)
+    add('breaker', breaker(), (-.11, -.11, -.94), (.11, .37, .29), .0036, (25000, 3200), .10, .007)
     add('sled', sled(), (-.80, -.04, -1.60), (.80, 1.50, 1.20), .0085, (38000, 6000), .25, .014, vol=.12)
     add('barricade', barricade(), (-1.25, -.05, -.35), (1.25, 1.28, .85), .014, (5000, 900), .35, .02, vol=.12)
     add('crate', crate(), (-1.1, -.06, -.75), (1.1, 1.32, .75), .016, (5200, 900), .4, .02, vol=.15)
@@ -131,7 +137,7 @@ def main(out):
 
 if __name__ == '__main__':
     if sys.argv[1] == 'preview':
-        P = dict(gun=(cannon_gun, (0, 0, -1.4), (5.6, 2.2)), base=(cannon_base, (0, .8, 0), (4.6, 2.2)), sled=(sled, (0, .7, 0), (3.4, 1.8)), rock=(lambda: rock(*ROCKS['rockB']), (0, 1.5, 0), (9, 5.5)))
+        P = dict(gun=(breaker, (0, .12, -.32), (1.32, .56)), sled=(sled, (0, .7, 0), (3.4, 1.8)), rock=(lambda: rock(*ROCKS['rockB']), (0, 1.5, 0), (9, 5.5)))
         for a in sys.argv[2:]:
             n, y, p = a.split(','); fn, c, s = P[n]; preview(union([q for _, q in fn()]), c, s, yaw=float(y), pitch=float(p), w=108)
     else:

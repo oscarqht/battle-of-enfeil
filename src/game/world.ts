@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Cannon, Sled } from '../actors/gear';
+import { ShieldBreaker, Sled } from '../actors/gear';
 import { Ships } from '../actors/ships';
 import { Soldiers } from '../actors/soldiers';
 import { Weapon } from '../actors/weapon';
@@ -12,6 +12,7 @@ import { PortSmoke } from '../fx/ports';
 import { Rain } from '../fx/rain';
 import { Shield } from '../fx/shield';
 import { Smoke } from '../fx/smoke';
+import { Warhead } from '../fx/warhead';
 import type { Assets } from '../render/assets';
 import { G } from '../render/globals';
 import { Pipeline } from '../render/pipeline';
@@ -30,7 +31,7 @@ export class World {
   readonly soldiers: Soldiers;
   readonly weapon: Weapon;
   readonly ships: Ships;
-  readonly cannon: Cannon;
+  readonly breaker: ShieldBreaker;
   readonly sled: Sled;
   readonly bolts: Bolts;
   readonly lights = new Lights();
@@ -41,6 +42,7 @@ export class World {
   readonly shield: Shield;
   readonly shake = new Shaker();
   readonly blasts: Blasts;
+  readonly warhead: Warhead;
   readonly focus = new THREE.Vector3();
   constructor(canvas: HTMLCanvasElement, assets: Assets, sfx: Sfx) {
     this.pipe = new Pipeline(canvas);
@@ -59,10 +61,11 @@ export class World {
     this.weapon = new Weapon(assets, this.scene, far);
     this.ships = new Ships(assets, this.scene, fx, (x, z) => this.terrain.at(x, z));
     this.soldiers.hulls = (q) => this.ships.collide(q, 0.36);
-    this.cannon = new Cannon(assets, this.scene, this.terrain);
+    this.breaker = new ShieldBreaker(assets, this.scene, this.terrain);
     this.sled = new Sled(assets, this.scene, this.terrain);
     this.bolts = new Bolts(fx, this.scene);
     this.particles = new Particles(fx);
+    this.warhead = new Warhead(this.scene, fx, this.particles);
     this.smoke = new Smoke(far);
     this.portSmoke = new PortSmoke(this.weapon.ports, this.particles, this.smoke);
     this.rain = new Rain(fx);
@@ -83,8 +86,9 @@ export class World {
     if (this.weapon.alive) this.portSmoke.update(dt);
     this.smoke.update(this.pipe.renderer, dt);
     this.ships.update(dt, c);
-    this.cannon.update(dt);
+    this.breaker.update(dt);
     this.bolts.update(dt);
+    this.blasts.update(dt);
     this.lights.update(dt, c, (p) => this.ships.sheltered(p));
     const hatch = this.ships.sheltered(c) ? G.uRoof.value.z : 1;
     const lit = this.bolts.flux(c) * hatch + this.lights.flux(c) * 0.5 + G.uFlash.value.x * 5 * hatch,

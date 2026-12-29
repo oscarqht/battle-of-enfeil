@@ -12,7 +12,8 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     launchOptions: { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] },
   },
-  webServer: {
+  globalSetup: process.env.ALPHA_BRO_BROWSER_LAUNCHER ? './tests/scoped.ts' : undefined,
+  webServer: process.env.ALPHA_BRO_BROWSER_LAUNCHER ? undefined : {
     command: 'npx vite build && npx vite preview --port 4273 --strictPort',
     url: 'http://localhost:4273',
     reuseExistingServer: true,

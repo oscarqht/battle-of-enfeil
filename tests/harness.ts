@@ -1,5 +1,20 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
+import { scopedBrowser, serveBuild } from './scoped';
 import { budget, snap, type Snap } from './bot';
+
+export const test = process.env.ALPHA_BRO_BROWSER_LAUNCHER
+  ? base.extend({
+      context: async ({ baseURL, viewport, deviceScaleFactor }, use) => {
+        const { context, close } = await scopedBrowser({ baseURL, viewport, deviceScaleFactor });
+        try {
+          await serveBuild(context, baseURL!);
+          await use(context);
+        } finally {
+          await close();
+        }
+      },
+    })
+  : base;
 
 /** Collects anything the browser complains about, so every test can assert a clean console. */
 export function watch(page: Page) {

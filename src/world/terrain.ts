@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { G } from '../render/globals';
 import { LIB, RIPPLES, SHADOW } from '../render/glsl';
-import { CANNON, LANDING, PATH_COVER, RIDGE_Z, SHIELD_GROUND, WEAPON_Z } from './layout';
+import { BREAKER, LANDING, PATH_COVER, RETALIATION, RIDGE_Z, SHIELD_GROUND, WEAPON_Z } from './layout';
 
 const N = 1024;
 const RECT = { x: -320, z: -470, s: 640 };
@@ -50,6 +50,8 @@ export class Terrain {
   readonly group = new THREE.Group();
   readonly h = new Float32Array(N * N);
   readonly mat: THREE.ShaderMaterial;
+  /** Locked point in world space and targeting intensity. Zero hides both rings. */
+  readonly retaliation = new THREE.Vector4(0, 0, 0, 0);
   private tiles: { lods: THREE.Mesh[]; cx: number; cz: number }[] = [];
 
   constructor() {
@@ -61,7 +63,11 @@ export class Terrain {
     t.needsUpdate = true;
     G.uHeight.value = t;
     G.uHeightRect.value.set(RECT.x, RECT.z, RECT.s, RECT.s);
-    this.mat = new THREE.ShaderMaterial({ uniforms: { ...G }, vertexShader: VERT, fragmentShader: FRAG });
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { ...G, uRetaliation: { value: this.retaliation } },
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+    });
     const geos = [64, 32, 16, 8].map((n) => tileGeometry(n));
     const T = 16,
       size = RECT.s / T;
@@ -93,7 +99,7 @@ export class Terrain {
         z = 40 - r() * 330,
         rad = 1.6 + r() * r() * 7.5;
       if (Math.abs(x) < 9 + rad && rad > 3.2) continue;
-      if (Math.hypot(x - CANNON.x, z - CANNON.z) < 12 + rad) continue;
+      if (Math.hypot(x - BREAKER.x, z - BREAKER.z) < 12 + rad) continue;
       craters.push([x, z, rad, 0.2 + rad * 0.085]);
     }
     for (let j = 0; j < N; j++)
@@ -117,7 +123,7 @@ export class Terrain {
         const berm = (rz < 0 ? Math.exp(-((rz / 5.6) ** 2)) : 1 - smooth(0.5, 2.8, rz)) * (2.5 + (fbm(x * 0.09, 1.7, 2) - 0.5) * 0.9) * gap;
         const cut = Math.exp(-(((rz - 4.2) / 2.0) ** 2)) * smooth(0, 1.6, rz);
         y = y * (1 - cut * 0.7) + berm - cut * 0.12;
-        y += Math.exp(-(((x - CANNON.x) / 6.5) ** 2 + ((z - CANNON.z) / 6) ** 2)) * 1.55;
+        y += Math.exp(-(((x - BREAKER.x) / 6.5) ** 2 + ((z - BREAKER.z) / 6) ** 2)) * 1.55;
         for (const c of craters) {
           const dx = x - c[0],
             dz = z - c[1];
@@ -138,7 +144,6 @@ export class Terrain {
     // level pads so cover sits on, not in, the ground; clear the ramp and the haul route
     for (const p of PATH_COVER) this.pad(p.x, p.z, 4.5, 0.75);
     this.pad(LANDING.x, LANDING.z + 2, 20, 0.85, 0.3);
-    this.pad(CANNON.x, CANNON.z, 4, 0.9);
   }
 
   private pad(x: number, z: number, rad: number, k: number, level = this.at(x, z)) {
@@ -253,6 +258,7 @@ const FRAG = /* glsl */ `
 ${LIB}
 ${SHADOW}
 ${RIPPLES}
+uniform vec4 uRetaliation;
 uniform sampler2DArray uAlb, uNrm; uniform sampler2D uHeight, uGround, uRefl; uniform vec4 uHeightRect, uGroundRect; uniform mat4 uReflMat; varying vec3 vP;
 float H(vec2 u) { return textureLod(uHeight, u, 0.).r; }
 void lay(vec2 p, float l, inout vec4 A, inout vec4 B, float w) { if (w < .01) return; A += texture(uAlb, vec3(p, l)) * w; B += texture(uNrm, vec3(p, l)) * w; }
@@ -296,5 +302,17 @@ void main() {
   vec3 F0 = vec3(mix(.032, .022, water)); float nv = sat(dot(N, V)) + 1e-4; vec2 ab = envAB(nv, s.rough); vec3 Rf = reflect(-V, N); Rf.y = abs(Rf.y); vec3 env = skyBase(Rf, s.rough) * mix(mix(.2, .65, slick), 1., water); float mir = smoothstep(.5, .1, abs(vP.y)) * max(water, slick * .25) * (1. - uOrbit);
   if (mir > .01) { vec4 r = uReflMat * vec4(q.x, 0., q.y, 1.); vec2 uv = r.xy / r.w; uv += vec2(N.x, N.z) * mix(.10, .035, water) * vec2(1., .8); if (r.w > 0.) { vec3 t = textureLod(uRefl, clamp(uv, .002, .998), clamp(s.rough * 8.5, 0., 5.5)).rgb; env = mix(env, min(t, vec3(30.)), mir * smoothstep(0., .03, uv.y)); } }
   float so = mix(ao, 1., .35); vec3 c = s.alb * skyIrr(N) * ao + env * (F0 * ab.x + ab.y) * so + lobe(s, F0, V, uSunDir, nv, uSunCol * sh, .10) + localLight(s, F0, vP, V, nv) * mix(.6, 1., ao);
+  // Okimora paints the ground itself. The projection follows slopes and is occluded by cover.
+  if (uRetaliation.w > 0.) {
+    vec3 delta = vP - uRetaliation.xyz;
+    float d = length(delta), aa = max(.02, fwidth(d) * .6);
+    float zone = d - ${RETALIATION.lethal.toFixed(1)}, edge = abs(d - ${RETALIATION.reach.toFixed(1)});
+    float inner = 1. - smoothstep(.04, .04 + aa, abs(zone));
+    float dash = smoothstep(-.49, -.27, cos(48. * atan(delta.z, delta.x)));
+    float outer = (1. - smoothstep(.05, .05 + aa, edge)) * dash;
+    float scan = exp(-abs(zone) * 3.) + .14 * (1. - smoothstep(-1., .02, zone));
+    float pulse = uRetaliation.w * (.86 + .14 * sin(uTime * 10.));
+    emi += (vec3(1., .067, .008) * (inner * 4. + scan) + vec3(1., .30, .034) * outer * 2.) * pulse;
+  }
   gl_FragColor = vec4(c * mix(.72, 1., sh) + emi, 1.);
 }`;

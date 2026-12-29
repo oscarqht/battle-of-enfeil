@@ -14,7 +14,8 @@ export const CROUCHED: Rigging = { side: 0.8, up: 1.45, back: 3, fov: 59 };
 export const HAULING: Rigging = { side: 1.55, up: 2.25, back: 5.6, fov: 58 };
 /** Low and wide beneath the weapon, so its underside fills the sky. */
 export const BENEATH: Rigging = { side: 1.5, up: 1.62, back: 5.4, fov: 64 };
-export const GUNNER: Rigging = { side: 0.62, up: 1.98, back: 1.25, fov: 50 };
+export const AIMING: Rigging = { side: 0.72, up: 1.61, back: 1.48, fov: 48 };
+export const AIMING_LOW: Rigging = { ...AIMING, up: 1.23 };
 export const CABIN: Rigging = { side: 0.5, up: 1.7, back: 1.75, fov: 66 };
 
 /** Spring-arm follow camera with terrain and cover collision, plus explicit cinematic shots. */
@@ -151,7 +152,7 @@ export class CameraRig {
       this.bob += dt * (2 + moving * 1.9);
       const m = Math.min(1, moving / 5);
       c.rotation.set(
-        this.pitch + Math.sin(this.bob * 2) * 0.0035 * m + this.kick * 0.02,
+        this.pitch + Math.sin(this.bob * 2) * 0.0035 * m + this.kick * 0.02 + Math.max(0, this.kick - 0.35) ** 2 * 0.17,
         this.yaw + Math.sin(this.bob) * 0.0035 * m,
         Math.sin(this.bob) * 0.003 * m,
         'YXZ',

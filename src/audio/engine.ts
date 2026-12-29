@@ -27,6 +27,7 @@ export class Audio implements Sfx {
   private master!: GainNode;
   private world!: GainNode;
   private filter!: BiquadFilterNode;
+  private orbitalTail: AudioScheduledSourceNode[] = [];
   private transmission: AudioBufferSourceNode | null = null;
   private instruments!: ReturnType<typeof buildScore>;
   private pad!: AudioParam;
@@ -155,7 +156,7 @@ export class Audio implements Sfx {
   private shot(name: Effect, out: AudioNode, gain: number, rate: number, delay = 0, pan = 0, lp = 20000) {
     const c = this.ctx;
     const b = this.bank[name];
-    if (!c || !b || this.live > 46 || gain < 0.004) return;
+    if (!c || !b || (this.live > 46 && name !== 'nuke') || gain < 0.004) return;
     const s = c.createBufferSource();
     s.buffer = b;
     s.playbackRate.value = rate;
@@ -178,6 +179,7 @@ export class Audio implements Sfx {
       p.disconnect();
     };
     s.start(c.currentTime + delay);
+    return s;
   }
   /** World sound: falls off, dulls and arrives late with distance. */
   at(name: Effect, p: THREE.Vector3, gain = 1, rate = 0.92 + Math.random() * 0.16) {
@@ -190,6 +192,35 @@ export class Audio implements Sfx {
   }
   body(name: Effect, gain = 1, rate = 1) {
     if (this.ctx) this.shot(name, this.world, gain, rate);
+  }
+
+  resetStrike() {
+    for (const s of this.orbitalTail) s.stop();
+    this.orbitalTail.length = 0;
+  }
+  /** One transient with a falling pressure wave. Both feed the usual world filter, volume and limiter. */
+  orbitalStrike() {
+    const c = this.ctx;
+    if (!c) return;
+    const now = c.currentTime;
+    const snap = this.shot('nuke', this.world, 1.52, 0.87);
+    if (snap) this.orbitalTail.push(snap);
+    const pressure = c.createOscillator(), envelope = c.createGain();
+    pressure.frequency.setValueAtTime(86, now);
+    pressure.frequency.exponentialRampToValueAtTime(47, now + 0.14);
+    pressure.frequency.exponentialRampToValueAtTime(32, now + 1.6);
+    pressure.frequency.exponentialRampToValueAtTime(26, now + 3.3);
+    const a = envelope.gain;
+    a.setValueAtTime(0, now);
+    a.linearRampToValueAtTime(0.94, now + 0.026);
+    a.exponentialRampToValueAtTime(0.39, now + 0.85);
+    a.exponentialRampToValueAtTime(0.21, now + 1.68);
+    a.exponentialRampToValueAtTime(0.0001, now + 3.4);
+    pressure.connect(envelope).connect(this.world);
+    pressure.onended = () => envelope.disconnect();
+    pressure.start(now);
+    pressure.stop(now + 3.42);
+    this.orbitalTail.push(pressure);
   }
 
   /** Play a complete English call at native pitch. Clearing the channel also cancels the closing click. */
