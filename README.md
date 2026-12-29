@@ -1,24 +1,24 @@
-# Battle of Enfeil · STONE BURNER 登陸戰
+# Battle of Enfeil · Stone Burner
 
-單人第三人稱 3D 瀏覽器遊戲，一關玩到尾，順利嘅話五至六分鐘。由軌道降落行星 Enfeil，跟部隊搶灘，操作破盾炮試射失敗，再獨自拖住 Stone Burner 穿過護盾，喺懸浮武器 Okimora 底部引爆。
+A single-player, third-person 3D browser game with one mission that takes about five to six minutes on a successful run. Descend from orbit to the planet Enfeil and storm the beach with your squad. When the shield-breaker cannon fails, haul the Stone Burner through the shield alone and detonate it beneath Okimora, the hovering weapon.
 
-![Okimora 六個發射口同時開火，照亮雨中戰場](docs/screenshots/32-okimora-six-ports.webp)
+![All six of Okimora's firing ports light up the battlefield in the rain](docs/screenshots/32-okimora-six-ports.webp)
 
-[下載完整任務實機錄影](https://github.com/oscarqht/battle-of-enfeil/releases/download/v0.1.0/full-mission.mp4)（5 分 29 秒，720p、60 fps，連遊戲聲）
+[Download the full gameplay recording](https://github.com/oscarqht/battle-of-enfeil/releases/download/v0.1.0/full-mission.mp4) (5 min 29 sec, 720p at 60 fps, with game audio)
 
-## 實機截圖
+## Gameplay screenshots
 
-| 軌道降落 | 雨中搶灘 |
+| Orbital descent | Beach landing in the rain |
 | --- | --- |
-| ![登陸艇編隊飛過 Enfeil 上空](docs/screenshots/02-orbit.webp) | ![裝甲士兵冒住炮火登陸灘頭](docs/screenshots/07-beach-landing.webp) |
-| **拖行 Stone Burner** | **慢行穿過護盾** |
-| ![玩家拖住 Stone Burner 穿越殘骸](docs/screenshots/19-hauling.webp) | ![玩家由地面穿過 Okimora 護盾](docs/screenshots/21-crossing-shield.webp) |
-| **停火後嘅炮口餘煙** | |
-| ![Okimora 停火後，炮口餘煙喺大雨中散開](docs/screenshots/34-smoke-after-firing.webp) | |
+| ![Landing craft fly in formation over Enfeil](docs/screenshots/02-orbit.webp) | ![Armored soldiers land under fire](docs/screenshots/07-beach-landing.webp) |
+| **Hauling the Stone Burner** | **Walking through the shield** |
+| ![The player hauls the Stone Burner through the wreckage](docs/screenshots/19-hauling.webp) | ![The player crosses Okimora's shield on foot](docs/screenshots/21-crossing-shield.webp) |
+| **Lingering muzzle smoke** | |
+| ![Smoke drifts through the rain after Okimora stops firing](docs/screenshots/34-smoke-after-firing.webp) | |
 
-## 開始玩
+## Getting started
 
-需要 Node 22.18 或以上，同埋支援 WebGL 2 嘅桌面瀏覽器。建議用 Chrome，成關喺 Chrome 測試過；Safari 引擎只係逐段試開過，Firefox 未驗證。
+You need Node.js 22.18 or later and a desktop browser with WebGL 2. Chrome is recommended and has been tested through the full mission. WebKit was tested in individual stages. Firefox remains unverified.
 
 ```bash
 git clone https://github.com/oscarqht/battle-of-enfeil.git
@@ -27,59 +27,61 @@ npm ci
 npm start
 ```
 
-`npm start` 會 build 好再自動打開瀏覽器。開發用 `npm run dev`，網址係 http://localhost:5273。
+`npm start` builds the game and opens it in your browser. For development, run `npm run dev` and open http://localhost:5273.
 
-## 操作
+## Controls
 
-| 按鍵 | 動作 |
+| Input | Action |
 | --- | --- |
-| W A S D | 移動 |
-| 滑鼠 | 視角 |
-| Shift | 衝刺，拖行時發力 |
-| C | 蹲低或者企返起身 |
-| Space | 飛撲 |
-| E | 互動、拾起或者放低拖帶，撳實引爆 |
-| 左鍵 | 開火，破盾炮撳實充能 |
-| Esc | 暫停，畫質、亮度、音量、滑鼠靈敏度、無線電文字同語言喺呢度改 |
+| W A S D | Move |
+| Mouse | Look around |
+| Shift | Sprint or pull harder while hauling |
+| C | Toggle crouch |
+| Space | Dive |
+| E | Interact, pick up or drop the tow strap, or hold to detonate |
+| Left mouse button | Fire, or hold to charge the shield-breaker cannon |
+| Esc | Pause and adjust graphics quality, brightness, volume, mouse sensitivity, radio text, or language |
 
-主炮充能嗰陣要匿喺岩石、殘骸或者登陸艇後面，畫面左下角會顯示「In cover」（中文介面係「有掩護」）。陣亡之後由最近檢查點重試。
+When the main cannon charges, take cover behind rocks, wreckage, or landing craft. The lower-left HUD shows **In cover** when you are protected. If you die, you can retry from the latest checkpoint.
 
-畫質預設係「自動」：高密度螢幕會提高解像度，畫面慢落嚟就自動降低。
+Graphics quality defaults to **Auto**, which raises the rendering resolution on high-density displays and lowers it when performance drops.
 
-## 語言
+## Languages
 
-遊戲有 English、繁體粵語、简体中文三種語言，預設英文。標題同暫停畫面右上角可以隨時轉，介面、任務提示、無線電對白同結局即刻跟住轉，下次開都記得。
+The game supports English, Cantonese in Traditional Chinese, and Simplified Chinese. English is the default. Use the selector in the upper-right corner of the title or pause screen to switch languages. The interface, mission prompts, radio dialogue, and ending update immediately. The game remembers your choice between sessions.
 
-全部文字喺 `src/game/i18n.ts`，每句三種語言並排。
+The translations are stored side by side in [`src/game/i18n.ts`](src/game/i18n.ts).
 
-## 測試
-
-```bash
-npm test                        # 全部，大約十一分鐘，要裝咗 Chrome
-npx playwright test mechanics   # 淨係逐項機制
-npx playwright test mission     # 真鍵鼠由降落玩到結局，結果寫入 outputs/mission-run.json
-```
-
-`SB_HEADED=1` 會開真視窗。`SB_SIZE=1920x1080` 同 `SB_QUALITY=high` 可以改任務測試嘅解像度同畫質。測試用 `?telemetry` 讀取遊戲狀態，動作全部係真鍵鼠事件。
-
-## 自行擷取錄影、截圖同模型對照
-
-先 `npm run build && npm run preview`，再喺另一個終端機行：
+## Testing
 
 ```bash
-node tools/capture.mjs video                 # 完整任務錄影，連遊戲聲
-node tools/capture.mjs shots                 # 各場景同任務狀態截圖，連暫停同陣亡畫面
-node tools/capture.mjs extras                # 淨係補影暫停、陣亡、六炮齊射、餘煙同登陸艇被擊落
-node tools/compare.mjs /path/to/battle.mov   # 三款模型同光彈對照，要裝 ffmpeg
+npm test                        # Full suite, about 11 minutes, requires Chrome
+npx playwright test mechanics   # Gameplay mechanics only
+npx playwright test mission     # Full mission, results in outputs/mission-run.json
 ```
 
-## 結構
+Set `SB_HEADED=1` to run with a visible browser window. Use `SB_SIZE=1920x1080` and `SB_QUALITY=high` to set the mission test's resolution and graphics quality. Tests read game state through `?telemetry` and use keyboard and mouse events to play.
 
-- `src/game`：任務流程、玩家、火控、鏡頭、介面、三種語言嘅文字
-- `src/world`：地形、掩體碰撞同視線、地面痕跡
-- `src/actors`：士兵、登陸艇、懸浮武器、破盾炮、拖行炸彈
-- `src/render`、`src/fx`：渲染流程、灰霧、光彈、炮口火光同煙、護盾、雨同粒子
-- `src/audio`：即時合成嘅戰場聲效
-- `tools/models`、`tools/textures`：用 Python 生成模型同貼圖嘅程式
+## Capturing video, screenshots, and comparisons
 
-地面、岩石同鏽鐵材質來自 [Poly Haven](https://polyhaven.com)（CC0）。模型、介面同聲效都係呢個專案自己生成。
+Run `npm run build && npm run preview`, then run the capture commands in another terminal.
+
+```bash
+node tools/capture.mjs video                 # Full mission recording with game audio
+node tools/capture.mjs shots                 # Mission screenshots, including pause and defeat
+node tools/capture.mjs extras                # Pause, defeat, six-port salvo, smoke, and a downed craft
+node tools/compare.mjs /path/to/battle.mov   # Compare three models and energy bolts with the reference (requires ffmpeg)
+```
+
+## Project structure
+
+- `src/game` handles mission progression, player controls, targeting, camera, UI, and localization.
+- `src/world` handles terrain, cover collision, line of sight, and ground marks.
+- `src/actors` contains soldiers, landing craft, Okimora, the shield-breaker cannon, and the Stone Burner.
+- `src/render` and `src/fx` handle rendering, fog, energy bolts, muzzle flashes and smoke, the shield, rain, and particles.
+- `src/audio` synthesizes battlefield sound effects in real time.
+- `tools/models` and `tools/textures` contain Python scripts for generating models and textures.
+
+Ground, rock, and rusted metal materials are sourced under CC0. [Poly Haven](https://polyhaven.com)
+
+The models, UI, and sound effects were created for this project.
