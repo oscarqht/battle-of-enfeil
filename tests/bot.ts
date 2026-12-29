@@ -356,7 +356,7 @@ export class Bot {
         if (s.t > 2.6) await this.crouch(s, true);
         await this.turn(
           wrap(Math.atan2(s.pos[0], s.pos[2] - s.weapon) - s.yaw),
-          (s.t < 6 ? 0.24 : s.t < 9.7 ? 0.64 : s.t < 17 ? 0.46 : 0.2) - s.pitch,
+          (s.t < 6 ? 0.24 : s.t < 11.7 ? 0.75 : s.t < 17 ? 0.46 : 0.2) - s.pitch,
           0.0021,
           0.0019,
           2.2,

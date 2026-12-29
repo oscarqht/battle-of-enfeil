@@ -154,6 +154,18 @@ canvas#view {
 .warn.on {
   opacity: 1;
 }
+/* Keep the vertical descent clear of the countdown. */
+.warn.orbital {
+  top: 73%;
+}
+@media (min-width: 761px) {
+  .warn.orbital {
+    top: 30px;
+    left: auto;
+    right: 34px;
+    transform: none;
+  }
+}
 .warn .bar {
   margin-top: 8px;
   height: 3px;

@@ -652,8 +652,7 @@ export class Mission {
     });
   }
   private nuke(p: THREE.Vector3) {
-    const w = this.w,
-      out = V(p.x, 0, p.z - WEAPON_Z).normalize();
+    const w = this.w;
     this.flash = 8;
     G.uFlashDir.value.copy(p).sub(w.cam.position).normalize();
     this.glare(p, new THREE.Color(1, 0.85, 0.31), 1.65, 44);
@@ -665,16 +664,17 @@ export class Mission {
       const d = V(rnd(-1, 1), rnd(-1, 1), rnd(0.05, 0.82)).normalize();
       w.particles.spark(p, d.multiplyScalar(rnd(55, 132)), rnd(1.5, 4.2), 25, rnd(0.09, 0.24), 1);
     }
-    // the fireball splashes off the wall instead of passing through it
+    // Spread the fireball across the top of the shield.
     for (let i = 0; i < 34; i++) {
       const a = rnd(0, 6.28),
         r = rnd(3, 19),
         u = Math.cos(a),
-        v = Math.sin(a);
+        v = Math.sin(a),
+        speed = rnd(8, 30);
       w.particles.puff(
         'fire',
-        p.clone().add(V(out.z * u * r + out.x * 6, v * r, -out.x * u * r + out.z * 6)),
-        V(out.z * u * rnd(8, 30) + out.x * rnd(6, 26), v * 16 + rnd(4, 18), -out.x * u * rnd(8, 30) + out.z * rnd(6, 26)),
+        p.clone().add(V(u * r, 6, v * r)),
+        V(u * speed, rnd(6, 26), v * speed),
         rnd(3.2, 6.5),
         rnd(9, 15),
         rnd(24, 44),
@@ -719,7 +719,8 @@ export class Mission {
     // Only help an idle, forward-facing camera. Looking away never avoids the flash.
     if (t > 5 && this.player.steered) this.done.add('looking');
     if (t > 5.4 && t < 13 && !this.done.has('looking') && Math.cos(this.cam.yaw) > 0.88) {
-      this.cam.pitch += ((age < 0 ? 0.64 : 0.46) - this.cam.pitch) * Math.min(1, dt * 1.65);
+      const pitch = THREE.MathUtils.lerp(this.cam.pitchMax, 0.46, ss(1.5, 2.5, age));
+      this.cam.pitch += (pitch - this.cam.pitch) * Math.min(1, dt * 1.65);
     }
     if (age >= -DESCENT && age < 0) w.warhead.approach(-age / DESCENT, dt);
     this.once('impact', IMPACT, () => {

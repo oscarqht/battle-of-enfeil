@@ -10,6 +10,12 @@ import { BONES, ROW_TEXELS, Rig, cadence, makePose, type Pose } from './rig';
 export const MAX_SOLDIERS = 150;
 export type Mode = 'free' | 'advance' | 'cover' | 'fire' | 'cower' | 'hold' | 'down';
 
+interface Waypoint {
+  x: number;
+  z: number;
+  side: number;
+}
+
 export class Soldier {
   readonly pose: Pose;
   mode: Mode = 'free';
@@ -27,6 +33,9 @@ export class Soldier {
   tx = 0;
   tz = 0;
   lane = 0;
+  detour: Waypoint | null = null;
+  probeIn = 0;
+  bestDistance = Infinity;
   rag: Ragdoll | null = null;
   downAt = 0;
   fear = 0;
@@ -135,6 +144,9 @@ export class Soldiers {
     s.ghost = s.frozen = false;
     s.rag = null;
     s.spot = null;
+    s.detour = null;
+    s.probeIn = (s.id % 8) * 0.03;
+    s.bestDistance = Infinity;
     s.mode = 'free';
     s.fear = s.fire = s.dive = 0;
     s.timer = 0;
@@ -159,31 +171,42 @@ export class Soldiers {
       s.mode = mode;
       s.lane = x;
       s.pace = 3.7 + Math.random() * 1.5;
-      s.timer = Math.random() * 2;
       this.pick(s);
       k++;
     }
     return k;
   }
 
-  private pick(s: Soldier) {
+  private pick(s: Soldier, recovering = false) {
+    const failed = recovering ? s.spot : null;
+    s.detour = null;
+    s.bestDistance = Infinity;
+    s.timer = 0;
     if (s.spot) {
       s.spot.taken = -1;
       s.spot = null;
     }
+    let checks = 0;
     let best: CoverSpot | null = null,
       bv = 1e9;
     const x = s.pose.x,
       z = s.pose.z;
     if (this.advancing)
       for (const c of this.field.spots) {
-        if (c.taken >= 0) continue;
+        if (checks >= 4) break;
+        if (c.taken >= 0 || c === failed) continue;
         const f = z - c.z;
         if (f < 5 || f > 42 || c.z < this.front) continue;
         const side = Math.abs(c.x - (x * 0.75 + s.lane * 0.25));
         if (side > f * 1.1 + 5) continue;
         const v = side * 1.6 + Math.abs(f - 17) + (c.path ? 13 : 0) + Math.random() * 9;
         if (v < bv) {
+          // On a retry only consider nearby cover with a clear approach.
+          if (recovering) {
+            if (Math.hypot(c.x - x, f) > 16) continue;
+            checks++;
+            if (!this.clearPath(s, c.x - x, -f)) continue;
+          }
           bv = v;
           best = c;
         }
@@ -193,6 +216,12 @@ export class Soldiers {
       s.spot = best;
       s.tx = best.x;
       s.tz = best.z;
+    } else if (recovering) {
+      const step = this.findStep(s, 0, -5, 0);
+      if (step) {
+        s.tx = step.x;
+        s.tz = step.z;
+      }
     } else {
       s.tx = s.lane + (Math.random() - 0.5) * 14;
       s.tz = this.advancing ? Math.max(this.front + Math.random() * 14, z - 12 - Math.random() * 16) : z;
@@ -202,6 +231,56 @@ export class Soldiers {
 
   /** Keeps walkers out of landed craft. */
   hulls: (q: { x: number; z: number }) => boolean = () => false;
+
+  /** Test the whole step, using the same body and terrain as the actual move. */
+  private clearPath(s: Soldier, dx: number, dz: number) {
+    const n = Math.ceil(Math.hypot(dx, dz) / 0.5);
+    const q = { x: 0, z: 0 };
+    for (let i = 1; i <= n; i++) {
+      q.x = s.x + (dx * i) / n;
+      q.z = s.z + (dz * i) / n;
+      if (this.field.collide(q, s.pose.ground(q.x, q.z), 1.8, 0.36) || this.hulls(q)) return false;
+    }
+    return true;
+  }
+
+  /** Fan out from the goal direction. Keep turning on the chosen side until the way ahead opens. */
+  private findStep(s: Soldier, dx: number, dz: number, side: number): Waypoint | null {
+    if (s.z + dz >= this.front && this.clearPath(s, dx, dz)) return { x: s.x + dx, z: s.z + dz, side: 0 };
+    const first = s.id % 2 ? 1 : -1;
+    const sides = side ? [side] : [first, -first];
+    for (let i = 1; i <= 6; i++) {
+      const a = (i * Math.PI) / 8,
+        cos = Math.cos(a),
+        sin = Math.sin(a);
+      for (const sign of sides) {
+        const x = dx * cos - dz * sin * sign,
+          z = dz * cos + dx * sin * sign;
+        if (s.z + z >= this.front && this.clearPath(s, x, z)) return { x: s.x + x, z: s.z + z, side: sign };
+      }
+    }
+    return null;
+  }
+
+  private navigate(s: Soldier, d: number, dt: number) {
+    // Measure net progress, allowing time to move sideways along a wide hull.
+    if (d < s.bestDistance - 0.5) {
+      s.bestDistance = d;
+      s.timer = 0;
+    } else if (s.timer < -5 || (s.timer < -1.2 && s.pose.speed < 0.5)) {
+      this.pick(s, true);
+      return;
+    }
+    s.probeIn -= dt;
+    const via = s.detour;
+    if (s.probeIn > 0 || (via && Math.hypot(via.x - s.x, via.z - s.z) > 0.9 && s.pose.speed > 0.5)) return;
+    s.probeIn = 0.3;
+    const k = Math.min(1, 2.5 / d);
+    const step = this.findStep(s, (s.tx - s.x) * k, (s.tz - s.z) * k, via?.side ?? 0);
+    if (!step && s.timer < -1.2) this.pick(s, true);
+    else s.detour = step?.side ? step : null;
+  }
+
   /** Throw a soldier; impulse in m/s. */
   down(s: Soldier, ix: number, iy: number, iz: number) {
     if (!s.active || s.rag) return;
@@ -240,9 +319,7 @@ export class Soldiers {
       }
       alive++;
       s.timer -= dt;
-      const dx = s.tx - p.x,
-        dz = s.tz - p.z,
-        d = Math.hypot(dx, dz);
+      const d = Math.hypot(s.tx - p.x, s.tz - p.z);
       const hot = threat.on && Math.hypot(threat.x - p.x, threat.z - p.z) < 26;
       if (hot) s.fear = Math.min(1, s.fear + dt * 3);
       else s.fear = Math.max(0, s.fear - dt * 0.7);
@@ -252,13 +329,14 @@ export class Soldiers {
         cower = 0;
       if (s.mode === 'advance') {
         if (d < 0.7) {
+          s.detour = null;
           s.mode = 'cover';
           s.timer = 1.4 + Math.random() * 4.2;
         } else {
+          this.navigate(s, d, dt);
           want = s.pace * (hot ? 1.18 : 1) * Math.min(1, d / 1.2 + 0.35);
           crouch = hot ? 0.45 : 0.1;
         }
-        if (s.timer < -9) this.pick(s);
       } else if (s.mode === 'cover') {
         crouch = 1;
         cower = s.fear > 0.35 ? 1 : 0;
@@ -287,9 +365,14 @@ export class Soldiers {
         if (s.timer < 0) this.pick(s);
       }
       // steer: seek, separation, solids
-      let vx = d > 0.01 ? (dx / d) * want : 0,
-        vz = d > 0.01 ? (dz / d) * want : 0;
+      let vx = 0,
+        vz = 0;
       if (want > 0) {
+        const dx = (s.detour?.x ?? s.tx) - p.x,
+          dz = (s.detour?.z ?? s.tz) - p.z,
+          speed = want / Math.max(0.01, Math.hypot(dx, dz));
+        vx = dx * speed;
+        vz = dz * speed;
         for (let j = i & 3; j < this.all.length; j += 2) {
           const o = this.all[j];
           if (o === s || !o.active || o.rag) continue;
@@ -310,28 +393,16 @@ export class Soldiers {
       }
       s.vx = damp(s.vx, vx, 5, dt);
       s.vz = damp(s.vz, vz, 5, dt);
-      const sp = Math.hypot(s.vx, s.vz);
+      const x = p.x,
+        z = p.z;
       p.x += s.vx * dt;
       p.z += s.vz * dt;
-      if (this.near(s, player, 120)) {
-        const q = { x: p.x, z: p.z };
-        const rock = this.field.collide(q, p.y, 1.8, 0.36);
-        if (this.hulls(q) || rock) {
-          const nx = q.x - p.x,
-            nz = q.z - p.z;
-          p.x = q.x;
-          p.z = q.z;
-          if (s.mode === 'advance' && d < 2.4) {
-            s.mode = 'cover';
-            s.timer = 1 + Math.random() * 3;
-          } else if (want > 0) {
-            const l = Math.hypot(nx, nz) || 1;
-            const side = nx * dz - nz * dx > 0 ? 1 : -1;
-            p.x += (nz / l) * side * dt * 2.6;
-            p.z -= (nx / l) * side * dt * 2.6;
-          }
-        }
+      if (want > 0 || this.near(s, player, 120)) {
+        this.field.collide(p, p.y, 1.8, 0.36);
+        this.hulls(p);
       }
+      // A wall can cancel a stride. A landing hull can also push a soldier farther than a stride.
+      const sp = dt > 0 ? Math.min(Math.hypot(s.vx, s.vz), Math.hypot(p.x - x, p.z - z) / dt) : 0;
       const face = want > 0.4 ? Math.atan2(-s.vx, -s.vz) : aim ? Math.atan2(-(0 - p.x), -(-345 - p.z)) : p.yaw;
       s.heading = face;
       p.yaw += turn(p.yaw, face) * Math.min(1, dt * 7);

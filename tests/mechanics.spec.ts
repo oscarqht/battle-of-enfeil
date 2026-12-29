@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { Bot, snap } from './bot';
 import type { Game } from '../src/game/game';
 import { B } from '../src/actors/rig';
-import { RETALIATION, STONE } from '../src/world/layout';
+import { RETALIATION, SHELL, STONE, WEAPON_Z } from '../src/world/layout';
 import { LANGS, TEXT, syllables } from '../src/game/i18n';
 import { test, launch, pass, retry, until, watch } from './harness';
 
@@ -113,6 +113,35 @@ test('掩體避傷：匿喺掩體無損，企喺空地會死，再由檢查點�
   s = await snap(page);
   expect(s).toMatchObject({ state: 'play', phase: 'advance', checkpoint: 'advance', retries: 1 });
   expect(s.hp).toBe(100);
+});
+
+test('軌道核彈由護盾正上方直落，彈身細，尾煙幼', async ({ page }) => {
+  await launch(page, 'strike');
+  const { path, size, smoke } = await page.evaluate(() => {
+    const { warhead, particles } = (window as unknown as { __sb: Game }).__sb.world;
+    const { body } = warhead;
+    body.geometry.computeBoundingBox();
+    const size = body.geometry.boundingBox!.getSize(body.position.clone()).multiply(body.scale);
+    const smoke: number[] = [], puff = particles.puff;
+    particles.puff = (kind, _p, _v, _life, start, end) => {
+      if (kind === 'smoke') smoke.push(Math.max(start, end));
+    };
+    const path = [1, 0.5, 0].map((remaining) => {
+      warhead.approach(remaining, 0.05);
+      return body.position.toArray();
+    });
+    particles.puff = puff;
+    warhead.hide();
+    return { path, size: size.toArray(), smoke };
+  });
+  for (const [x, , z] of path) expect([x, z]).toEqual([0, WEAPON_Z]);
+  expect(path[0][1]).toBeGreaterThan(path[1][1]);
+  expect(path[1][1]).toBeGreaterThan(path[2][1]);
+  expect(path[2][1]).toBeCloseTo(SHELL.y + SHELL.c);
+  expect(Math.max(size[0], size[2])).toBeLessThan(1.5);
+  expect(size[1]).toBeLessThan(4);
+  expect(Math.max(...smoke)).toBeGreaterThan(0);
+  expect(Math.max(...smoke)).toBeLessThan(2);
 });
 
 test('一次一枚軌道核彈，背向都全屏閃黃，重試重設，伏低先冇事', async ({ page }) => {

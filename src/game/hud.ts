@@ -151,7 +151,10 @@ export class Hud {
   warning(text: Key | null, f = 0) {
     this.set('wn', text ?? '', () => {
       this.warn.classList.toggle('on', !!text);
-      if (text) this.warn.children[0].textContent = t(text);
+      if (text) {
+        this.warn.classList.toggle('orbital', text === 'w_strike');
+        this.warn.children[0].textContent = t(text);
+      }
     });
     if (text) (this.warn.querySelector('.bar > div') as HTMLElement).style.transform = `scaleX(${f.toFixed(3)})`;
   }
